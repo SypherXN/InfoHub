@@ -1,0 +1,126 @@
+# Writing InfoHub modules
+
+## Layout
+
+```
+modules/
+  my_module/
+    module.json
+    run            # or run.sh / run.py / run.exe
+```
+
+## `module.json`
+
+Must validate against [`contracts/module.schema.json`](../contracts/module.schema.json).
+
+Required fields:
+
+- `id` – stable snake/lowercase id
+- `ui_page_id` – must match a React page registered in the PWA
+- `schema_version` – version of the JSON `data` object
+- `executable` – relative path inside the module directory
+
+## Execution contract
+
+The agent runs the executable with:
+
+- Working directory = module directory
+- JSON on stdin: `{ "host_id": "...", "settings": {..} }`
+- JSON on stdout: `{ "quality": "ok|degraded|error", "data": {..}, "error": "..." }`
+- Hard timeout and max output size from the manifest
+- Restricted environment (`PATH`, `HOME`, `INFOHUB_MODULE_ID`) plus passthrough of project env prefixes (`RUSTTOOLS_*`, `HOMEBOT_*`, `MTA_*`, `MTALAB_*`, `AMP_*`, `PLAYIT_*`, `DATABASE_URL`, `INFOHUB_MODULE_*`)
+
+**Preferred pattern for co-located apps:** read local durable state (usually SQLite) on that VM — **do not** call the app’s HTTP API or require its API keys. The InfoHub agent is what authenticates and pushes the snapshot to the central InfoHub API.
+
+Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs because there is no useful local status DB.
+
+## Enabling a module
+
+1. Install the module directory on the host under `INFOHUB_MODULES_DIR`.
+2. Restart/reload the agent so inventory is reported.
+3. As admin, toggle the module on for that host only (cannot enable modules that are not installed).
+4. Add or update the matching React page under `web/src/module-pages/` and register it.
+5. Rebuild/redeploy the PWA/API.
+
+## Bundled modules
+
+### Fixture
+
+`modules/fixture` — test/demo module used by CI and local smokes.
+
+### RustTools
+
+`modules/rusttools` — reads local `rusttools.db` (server, FCM config, inventory). Live Rust+ websocket fields are not in SQLite.
+
+- UI: `web/src/module-pages/RustToolsPage.tsx` (`ui_page_id: rusttools`)
+- Setup: see [`modules/rusttools/README.md`](../modules/rusttools/README.md)
+
+### HomeBot
+
+`modules/homebot` — reads local `homebot.db` (calendar, buy list, meals, budget totals).
+
+- Optional enrichment with household features from SQLite: calendar, buy list, wishlist, meals, budget envelopes/bills/goals, money balances, Google Calendar sync status
+- UI: `web/src/module-pages/HomeBotPage.tsx` (`ui_page_id: homebot`)
+- Setup: see [`modules/homebot/README.md`](../modules/homebot/README.md)
+
+### AMP
+
+`modules/amp` — collector for [CubeCoders AMP](https://cubecoders.com/AMP) game server hosting (HTTP; no local status DB).
+
+- Auth: `POST /API/Core/Login` with a dedicated monitoring user (no API keys in AMP)
+- ADS controller: `ADSModule/GetInstances`; standalone: `Core/GetStatus`
+- UI: `web/src/module-pages/AmpPage.tsx` (`ui_page_id: amp`)
+- Setup: see [`modules/amp/README.md`](../modules/amp/README.md)
+
+### playit.gg
+
+`modules/playit` — collector for [playit.gg](https://playit.gg) tunnels/agents (remote API; local `playit.toml` is credentials only).
+
+- Auth: `Authorization: agent-key <secret>` against `https://api.playit.gg`
+- Reads tunnels via `/v1/tunnels/list` (fallback `/tunnels/list`) and agent rundata via `/v1/agents/rundata`
+- Secret from `PLAYIT_SECRET_KEY` or local `playit.toml`
+- UI: `web/src/module-pages/PlayitPage.tsx` (`ui_page_id: playit`)
+- Setup: see [`modules/playit/README.md`](../modules/playit/README.md)
+
+### MTA Lab
+
+`modules/mtalab` — reads local `mta_lab.db` (strategy, lanes, equity, alerts, freshness).
+
+- UI: `web/src/module-pages/MtaLabPage.tsx` (`ui_page_id: mtalab`)
+- Setup: see [`modules/mtalab/README.md`](../modules/mtalab/README.md)
+
+### CyberPower UPS
+
+`modules/cyberpower` — polls a CyberPower UPS Ethernet/RMCARD over SNMP from a LAN host (e.g. home server).
+
+- Config: `host` + SNMP community (`CYBERPOWER_HOST`, `CYBERPOWER_COMMUNITY`)
+- CPS-MIB battery/load/runtime/line status
+- UI: `web/src/module-pages/CyberPowerPage.tsx` (`ui_page_id: cyberpower`)
+- Setup: see [`modules/cyberpower/README.md`](../modules/cyberpower/README.md)
+
+### Weather
+
+`modules/weather` — Open-Meteo current + 5-day forecast (no API key). Set lat/lon in config.
+
+- UI: `web/src/module-pages/WeatherPage.tsx`
+- Setup: see [`modules/weather/README.md`](../modules/weather/README.md)
+
+### Latency
+
+`modules/latency` — TCP/HTTP probe timings to configured targets.
+
+- UI: `web/src/module-pages/LatencyPage.tsx`
+- Setup: see [`modules/latency/README.md`](../modules/latency/README.md)
+
+### Speedtest
+
+`modules/speedtest` — Ookla CLI if present, else Cloudflare download throughput (default hourly).
+
+- UI: `web/src/module-pages/SpeedtestPage.tsx`
+- Setup: see [`modules/speedtest/README.md`](../modules/speedtest/README.md)
+
+### AMP + playit correlation
+
+When both **amp** and **playit** modules are enabled on any hosts, the dashboard adds a core **Game Access** page (`ui_page_id: amp-playit`) that matches AMP instances to playit tunnels by name (no extra collector).
+
+Do not embed project frontend code into the agent. Keep secrets in host-local `config.json` or env vars, not in the public repo.

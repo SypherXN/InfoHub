@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest'
+import { registeredPageIds, resolvePage } from './registry'
+
+describe('module page registry', () => {
+  it('registers core, fixture, and project modules', () => {
+    const ids = registeredPageIds()
+    expect(ids).toContain('overview')
+    expect(ids).toContain('system')
+    expect(ids).toContain('settings')
+    expect(ids).toContain('fixture')
+    expect(ids).toContain('rusttools')
+    expect(ids).toContain('homebot')
+    expect(ids).toContain('amp')
+    expect(ids).toContain('playit')
+    expect(ids).toContain('mtalab')
+    expect(ids).toContain('cyberpower')
+    expect(ids).toContain('weather')
+    expect(ids).toContain('latency')
+    expect(ids).toContain('speedtest')
+    expect(ids).toContain('amp-playit')
+  })
+
+  it('falls back to unsupported for unknown ids', () => {
+    const page = resolvePage('not_a_real_module')
+    expect(page.uiPageId).toBe('not_a_real_module')
+    expect(page.title).toBe('Unsupported')
+  })
+})

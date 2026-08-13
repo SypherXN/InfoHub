@@ -1,0 +1,13 @@
+{
+  "id": "amp",
+  "version": "0.1.0",
+  "name": "AMP",
+  "description": "Collects CubeCoders AMP game-server panel status (ADS controller or standalone instance).",
+  "ui_page_id": "amp",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 120,
+  "timeout_seconds": 25,
+  "max_output_bytes": 65536,
+  "capabilities": ["http_client"]
+}

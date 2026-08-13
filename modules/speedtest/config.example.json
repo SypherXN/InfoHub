@@ -1,0 +1,6 @@
+{
+  "mode": "auto",
+  "download_url": "https://speed.cloudflare.com/__down?bytes=10000000",
+  "download_bytes": 10000000,
+  "timeout_seconds": 45
+}

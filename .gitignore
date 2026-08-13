@@ -1,0 +1,16 @@
+.DS_Store
+bin/
+data/
+agent-data/
+*.db
+*.db-*
+web/node_modules/
+web/dist/
+.idea/
+.vscode/
+*.log
+.env
+/tmp/
+modules/**/config.json
+__pycache__/
+*.pyc

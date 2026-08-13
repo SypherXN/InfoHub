@@ -1,0 +1,13 @@
+{
+  "id": "fixture",
+  "version": "0.1.0",
+  "name": "Fixture Module",
+  "description": "Test fixture module proving the executable module contract.",
+  "ui_page_id": "fixture",
+  "schema_version": 1,
+  "executable": "run.sh",
+  "default_interval_seconds": 60,
+  "timeout_seconds": 5,
+  "max_output_bytes": 8192,
+  "capabilities": []
+}

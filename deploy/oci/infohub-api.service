@@ -1,0 +1,22 @@
+[Unit]
+Description=InfoHub API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infohub
+Group=infohub
+EnvironmentFile=/etc/infohub.env
+WorkingDirectory=/var/lib/infohub
+ExecStart=/opt/infohub/infohub-api
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/infohub
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

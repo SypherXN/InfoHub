@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://infohub.local/schemas/module.schema.json",
+  "title": "InfoHub Module Manifest",
+  "description": "Manifest for a locally installed InfoHub agent module. Modules provide data only; UI is implemented as a purpose-built React page keyed by ui_page_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "version", "name", "ui_page_id", "schema_version", "executable"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "Stable module identifier used for toggles and page registry lookup."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string"
+    },
+    "ui_page_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "description": "Must match a compile-time React page registry entry in the PWA."
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Version of the module output JSON contract consumed by the matching React page."
+    },
+    "executable": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative path to the module executable within the modules directory."
+    },
+    "default_interval_seconds": {
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 3600,
+      "default": 60
+    },
+    "timeout_seconds": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300,
+      "default": 15
+    },
+    "max_output_bytes": {
+      "type": "integer",
+      "minimum": 1024,
+      "maximum": 1048576,
+      "default": 65536
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    }
+  }
+}

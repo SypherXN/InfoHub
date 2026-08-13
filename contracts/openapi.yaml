@@ -1,0 +1,547 @@
+openapi: 3.0.3
+info:
+  title: InfoHub API
+  version: 1.0.0
+  description: Central control plane for InfoHub agents and the touchscreen PWA.
+servers:
+  - url: /api/v1
+paths:
+  /healthz:
+    get:
+      summary: Liveness probe
+      operationId: healthz
+      responses:
+        "200":
+          description: OK
+  /readyz:
+    get:
+      summary: Readiness probe
+      operationId: readyz
+      responses:
+        "200":
+          description: Ready
+        "503":
+          description: Not ready
+  /enroll:
+    post:
+      summary: Exchange one-use enrollment token for device credentials
+      operationId: enroll
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnrollRequest"
+      responses:
+        "200":
+          description: Enrolled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollResponse"
+        "401":
+          description: Invalid token
+  /agent/heartbeat:
+    post:
+      summary: Agent heartbeat
+      operationId: agentHeartbeat
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Heartbeat"
+      responses:
+        "204":
+          description: Accepted
+  /agent/metrics:
+    post:
+      summary: Ingest metric batch
+      operationId: ingestMetrics
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MetricBatch"
+      responses:
+        "204":
+          description: Accepted
+  /agent/modules:
+    post:
+      summary: Report installed module inventory
+      operationId: reportModules
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModuleInventory"
+      responses:
+        "204":
+          description: Accepted
+  /agent/config:
+    get:
+      summary: Pull per-host module configuration
+      operationId: getAgentConfig
+      security:
+        - AgentToken: []
+      responses:
+        "200":
+          description: Configuration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostModuleConfig"
+  /agent/module-data:
+    post:
+      summary: Ingest custom module payload
+      operationId: ingestModuleData
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModuleDataPayload"
+      responses:
+        "204":
+          description: Accepted
+  /dashboard:
+    get:
+      summary: Full dashboard snapshot for the touchscreen
+      operationId: getDashboard
+      security:
+        - DeviceToken: []
+        - AdminToken: []
+      responses:
+        "200":
+          description: Snapshot
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Dashboard"
+  /dashboard/stream:
+    get:
+      summary: SSE stream of dashboard updates
+      operationId: streamDashboard
+      security:
+        - DeviceToken: []
+        - AdminToken: []
+      responses:
+        "200":
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /hosts:
+    get:
+      summary: List hosts
+      operationId: listHosts
+      security:
+        - DeviceToken: []
+        - AdminToken: []
+      responses:
+        "200":
+          description: Hosts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hosts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HostSummary"
+  /hosts/{hostId}/history:
+    get:
+      summary: Metric history for a host
+      operationId: getHostHistory
+      security:
+        - DeviceToken: []
+        - AdminToken: []
+      parameters:
+        - name: hostId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: metric
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: hours
+          in: query
+          schema:
+            type: integer
+            default: 168
+      responses:
+        "200":
+          description: History samples
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HistoryResponse"
+  /admin/enrollment-tokens:
+    post:
+      summary: Create one-use enrollment token
+      operationId: createEnrollmentToken
+      security:
+        - AdminToken: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEnrollmentTokenRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EnrollmentToken"
+  /admin/hosts/{hostId}/modules:
+    get:
+      summary: Get module config for a host
+      operationId: adminGetHostModules
+      security:
+        - AdminToken: []
+      parameters:
+        - name: hostId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Module config
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostModuleConfig"
+    put:
+      summary: Update per-host module toggles and settings
+      operationId: adminUpdateHostModules
+      security:
+        - AdminToken: []
+      parameters:
+        - name: hostId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateHostModuleConfig"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HostModuleConfig"
+  /admin/devices/{deviceId}/revoke:
+    post:
+      summary: Revoke a device credential
+      operationId: revokeDevice
+      security:
+        - AdminToken: []
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked
+components:
+  securitySchemes:
+    AgentToken:
+      type: http
+      scheme: bearer
+    DeviceToken:
+      type: http
+      scheme: bearer
+    AdminToken:
+      type: http
+      scheme: bearer
+  schemas:
+    APIError:
+      type: object
+      required: [error, code]
+      properties:
+        error:
+          type: string
+        code:
+          type: string
+    EnrollRequest:
+      type: object
+      required: [token, hostname, os, arch, agent_version, role]
+      properties:
+        token:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        agent_version:
+          type: string
+        role:
+          type: string
+          enum: [agent, kiosk]
+    EnrollResponse:
+      type: object
+      required: [device_id, host_id, credential, role]
+      properties:
+        device_id:
+          type: string
+        host_id:
+          type: string
+        credential:
+          type: string
+        role:
+          type: string
+    Heartbeat:
+      type: object
+      required: [observed_at, agent_version]
+      properties:
+        observed_at:
+          type: string
+          format: date-time
+        agent_version:
+          type: string
+        boot_id:
+          type: string
+        sequence:
+          type: integer
+          format: int64
+    MetricPoint:
+      type: object
+      required: [name, value, observed_at]
+      properties:
+        name:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        observed_at:
+          type: string
+          format: date-time
+    MetricBatch:
+      type: object
+      required: [idempotency_key, metrics]
+      properties:
+        idempotency_key:
+          type: string
+        metrics:
+          type: array
+          items:
+            $ref: "#/components/schemas/MetricPoint"
+        state:
+          type: object
+          additionalProperties: true
+    ModuleInventoryItem:
+      type: object
+      required: [id, version, name, ui_page_id, schema_version]
+      properties:
+        id:
+          type: string
+        version:
+          type: string
+        name:
+          type: string
+        ui_page_id:
+          type: string
+        schema_version:
+          type: integer
+        description:
+          type: string
+    ModuleInventory:
+      type: object
+      required: [modules]
+      properties:
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleInventoryItem"
+    ModuleConfigEntry:
+      type: object
+      required: [id, enabled]
+      properties:
+        id:
+          type: string
+        enabled:
+          type: boolean
+        interval_seconds:
+          type: integer
+        settings:
+          type: object
+          additionalProperties: true
+    HostModuleConfig:
+      type: object
+      required: [host_id, revision, modules]
+      properties:
+        host_id:
+          type: string
+        revision:
+          type: integer
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleConfigEntry"
+        installed:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleInventoryItem"
+    UpdateHostModuleConfig:
+      type: object
+      required: [modules]
+      properties:
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleConfigEntry"
+    ModuleDataPayload:
+      type: object
+      required: [module_id, schema_version, observed_at, data]
+      properties:
+        module_id:
+          type: string
+        schema_version:
+          type: integer
+        observed_at:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: true
+        quality:
+          type: string
+          enum: [ok, degraded, error]
+        error:
+          type: string
+    HostSummary:
+      type: object
+      required: [id, hostname, os, last_seen_at, stale]
+      properties:
+        id:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        agent_version:
+          type: string
+        last_seen_at:
+          type: string
+          format: date-time
+        stale:
+          type: boolean
+        latest:
+          type: object
+          additionalProperties: true
+        modules:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModuleConfigEntry"
+    Dashboard:
+      type: object
+      required: [generated_at, hosts, pages]
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        hosts:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostSummary"
+        pages:
+          type: array
+          items:
+            $ref: "#/components/schemas/DashboardPage"
+        module_data:
+          type: object
+          additionalProperties: true
+    DashboardPage:
+      type: object
+      required: [id, kind, title]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [core, module]
+        title:
+          type: string
+        module_id:
+          type: string
+        ui_page_id:
+          type: string
+    HistorySample:
+      type: object
+      required: [observed_at, value]
+      properties:
+        observed_at:
+          type: string
+          format: date-time
+        value:
+          type: number
+    HistoryResponse:
+      type: object
+      required: [host_id, metric, samples]
+      properties:
+        host_id:
+          type: string
+        metric:
+          type: string
+        samples:
+          type: array
+          items:
+            $ref: "#/components/schemas/HistorySample"
+    CreateEnrollmentTokenRequest:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [agent, kiosk]
+          default: agent
+        label:
+          type: string
+        ttl_minutes:
+          type: integer
+          default: 60
+    EnrollmentToken:
+      type: object
+      required: [token, role, expires_at]
+      properties:
+        token:
+          type: string
+        role:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        label:
+          type: string

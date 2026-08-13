@@ -1,0 +1,8 @@
+{
+  "host": "192.168.1.50",
+  "port": 161,
+  "community": "public",
+  "snmp_version": "2c",
+  "timeout_seconds": 3,
+  "voltage_scale": 0.1
+}

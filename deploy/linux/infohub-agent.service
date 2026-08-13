@@ -1,0 +1,24 @@
+[Unit]
+Description=InfoHub Agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infohub
+Group=infohub
+EnvironmentFile=/etc/infohub-agent.env
+ExecStart=/opt/infohub/infohub-agent
+Restart=on-failure
+RestartSec=5
+Nice=10
+CPUQuota=10%
+MemoryMax=64M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/infohub-agent
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

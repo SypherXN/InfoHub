@@ -1,0 +1,6 @@
+{
+  "base_url": "https://api.playit.gg",
+  "secret_key": "",
+  "playit_toml": "",
+  "auth_prefix": "agent-key"
+}

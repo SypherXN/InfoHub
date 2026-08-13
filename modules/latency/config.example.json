@@ -1,0 +1,8 @@
+{
+  "timeout_seconds": 3,
+  "targets": [
+    {"name": "Cloudflare DNS", "type": "tcp", "host": "1.1.1.1", "port": 443},
+    {"name": "Google DNS", "type": "tcp", "host": "8.8.8.8", "port": 53},
+    {"name": "Cloudflare", "type": "http", "url": "https://www.cloudflare.com/cdn-cgi/trace"}
+  ]
+}

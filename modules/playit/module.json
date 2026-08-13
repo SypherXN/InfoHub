@@ -1,0 +1,13 @@
+{
+  "id": "playit",
+  "version": "0.1.0",
+  "name": "playit.gg",
+  "description": "Collects playit.gg tunnel and agent status via the official API using an agent secret key.",
+  "ui_page_id": "playit",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 180,
+  "timeout_seconds": 20,
+  "max_output_bytes": 65536,
+  "capabilities": ["http_client"]
+}

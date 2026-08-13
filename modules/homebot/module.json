@@ -1,0 +1,13 @@
+{
+  "id": "homebot",
+  "version": "0.1.0",
+  "name": "HomeBot",
+  "description": "Reads HomeBot SQLite on the local host and reports household status to InfoHub.",
+  "ui_page_id": "homebot",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 300,
+  "timeout_seconds": 20,
+  "max_output_bytes": 65536,
+  "capabilities": ["sqlite_reader"]
+}
