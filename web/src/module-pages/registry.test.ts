@@ -5,6 +5,7 @@ describe('module page registry', () => {
   it('registers core, fixture, and project modules', () => {
     const ids = registeredPageIds()
     expect(ids).toContain('overview')
+    expect(ids).toContain('tailscale')
     expect(ids).toContain('system')
     expect(ids).toContain('settings')
     expect(ids).toContain('fixture')
@@ -15,9 +16,10 @@ describe('module page registry', () => {
     expect(ids).toContain('mtalab')
     expect(ids).toContain('cyberpower')
     expect(ids).toContain('weather')
-    expect(ids).toContain('latency')
+    expect(ids).toContain('commute')
     expect(ids).toContain('speedtest')
     expect(ids).toContain('amp-playit')
+    expect(ids).toContain('oci')
   })
 
   it('falls back to unsupported for unknown ids', () => {

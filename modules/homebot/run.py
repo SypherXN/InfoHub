@@ -15,6 +15,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from backup_status import apply_gdrive_success, degrade_for_backup, inspect_backups, resolve_backup_dir
+
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -65,7 +67,13 @@ def resolve_db_path(cfg: dict[str, Any]) -> str | None:
 
 
 def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
-    cfg: dict[str, Any] = {"database_path": "", "stale_buy_days": 14}
+    cfg: dict[str, Any] = {
+        "database_path": "",
+        "stale_buy_days": 14,
+        "backup_dir": "",
+        "backup_max_age_hours": 192,
+        "gdrive_backup_unit": "homebot-backup-with-gdrive.service",
+    }
     cfg.update(load_local_config())
     settings = stdin_obj.get("settings") or {}
     if isinstance(settings, dict):
@@ -74,7 +82,21 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
         cfg["stale_buy_days"] = int(cfg.get("stale_buy_days") or 14)
     except (TypeError, ValueError):
         cfg["stale_buy_days"] = 14
+    try:
+        cfg["backup_max_age_hours"] = float(cfg.get("backup_max_age_hours") or 192)
+    except (TypeError, ValueError):
+        cfg["backup_max_age_hours"] = 192.0
     return cfg
+
+
+def collect_backup(cfg: dict[str, Any]) -> dict[str, Any]:
+    directory = resolve_backup_dir(
+        str(cfg.get("backup_dir") or os.environ.get("HOMEBOT_BACKUP_DIR") or ""),
+        ["/opt/homebot/backups"],
+    )
+    local = inspect_backups(directory, ["homebot.db.*"], float(cfg["backup_max_age_hours"]))
+    unit = str(cfg.get("gdrive_backup_unit") or os.environ.get("HOMEBOT_GDRIVE_BACKUP_UNIT") or "homebot-backup-with-gdrive.service")
+    return apply_gdrive_success(local, unit)
 
 
 def open_ro(path: str) -> sqlite3.Connection:
@@ -566,6 +588,7 @@ def main() -> int:
         "database_path": db_path,
         "fetched_at": utc_now(),
         "enrichment": "sqlite",
+        "backup": collect_backup(cfg),
     }
 
     if not db_path or not os.path.isfile(db_path):
@@ -600,6 +623,7 @@ def main() -> int:
         if snapshot.get("attention"):
             quality = "degraded"
             errors.extend(snapshot["attention"][:4])
+        quality = degrade_for_backup(quality, errors, data.get("backup") or {})
         out: dict[str, Any] = {"quality": quality, "data": data}
         if errors:
             out["error"] = "; ".join(errors[:6])

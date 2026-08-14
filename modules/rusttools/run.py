@@ -8,6 +8,7 @@ this reports durable config and inventory. The InfoHub agent pushes to InfoHub A
 from __future__ import annotations
 
 import json
+import math
 import os
 import sqlite3
 import sys
@@ -15,6 +16,28 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, unquote
+
+# Match RustTools packages/shared/src/admin.ts
+FCM_CREDENTIAL_LIFETIME_DAYS = 90
+FCM_WARNING_DAYS_BEFORE = 14
+TEAM_EVENT_LIMIT = 12
+ALARM_LIMIT = 8
+WORLD_EVENT_LIMIT = 8
+
+WORLD_EVENT_LABELS = (
+    ("cargoLastSpawnAt", "Cargo spawned"),
+    ("cargoLastDespawnAt", "Cargo left"),
+    ("heliLastSpawnAt", "Heli spawned"),
+    ("heliLastDespawnAt", "Heli left"),
+    ("heliLastDownAt", "Heli down"),
+    ("chinookLastSpawnAt", "Chinook spawned"),
+    ("chinookLastDespawnAt", "Chinook left"),
+    ("vendorLastSpawnAt", "Vendor spawned"),
+    ("bradleyLastSpawnAt", "Bradley spawned"),
+    ("convoyLastSpawnAt", "Convoy spawned"),
+    ("oilSmallLastTriggeredAt", "Small oil rig"),
+    ("oilLargeLastTriggeredAt", "Large oil rig"),
+)
 
 
 def utc_now() -> str:
@@ -96,93 +119,295 @@ def table_exists(conn: sqlite3.Connection, name: str) -> bool:
     return row is not None
 
 
-def ts_iso(value: Any) -> str | None:
+def unix_to_ms(value: Any) -> float | None:
     if value is None:
         return None
-    if isinstance(value, (int, float)):
-        # drizzle often stores unix seconds
-        try:
-            return datetime.fromtimestamp(float(value), tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-        except (OverflowError, OSError, ValueError):
-            return str(value)
-    return str(value)
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    if n <= 0:
+        return None
+    return n if n > 1e12 else n * 1000.0
 
 
-def collect(conn: sqlite3.Connection) -> dict[str, Any]:
-    active = None
+def ts_iso(value: Any) -> str | None:
+    ms = unix_to_ms(value)
+    if ms is None:
+        return str(value) if value not in (None, "") else None
+    try:
+        return datetime.fromtimestamp(ms / 1000.0, tz=timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    except (OverflowError, OSError, ValueError):
+        return str(value)
+
+
+def table_columns(conn: sqlite3.Connection, name: str) -> set[str]:
+    if not table_exists(conn, name):
+        return set()
+    return {str(row[1]) for row in conn.execute(f"PRAGMA table_info({name})")}
+
+
+def compute_fcm_status(
+    registered_at: Any,
+    *,
+    now_ms: float,
+    configured: bool = True,
+) -> dict[str, Any]:
+    """Same formula as RustTools computeFcmCredentialStatus (registered_at + 90d)."""
+    registered_ms = unix_to_ms(registered_at)
+    if registered_ms is None:
+        return {
+            "configured": configured,
+            "listening": None,
+            "registered_at": None,
+            "expires_at": None,
+            "days_remaining": None,
+            "warning": True,
+            "expired": False,
+        }
+    expires_ms = registered_ms + FCM_CREDENTIAL_LIFETIME_DAYS * 24 * 60 * 60 * 1000
+    days_remaining = math.ceil((expires_ms - now_ms) / (24 * 60 * 60 * 1000))
+    return {
+        "configured": configured,
+        "listening": None,
+        "registered_at": ts_iso(registered_ms),
+        "expires_at": ts_iso(expires_ms),
+        "days_remaining": int(days_remaining),
+        "warning": days_remaining <= FCM_WARNING_DAYS_BEFORE,
+        "expired": days_remaining <= 0,
+    }
+
+
+def parse_settings(raw: Any) -> dict[str, Any]:
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(str(raw))
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def summarize_world_events(raw: Any) -> list[dict[str, Any]]:
+    if not raw:
+        return []
+    try:
+        payload = json.loads(raw) if isinstance(raw, str) else raw
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    stats = payload.get("stats") if isinstance(payload.get("stats"), dict) else {}
+    merged: dict[str, Any] = dict(stats)
+    for key in ("oilSmallLastTriggeredAt", "oilLargeLastTriggeredAt"):
+        if payload.get(key) is not None:
+            merged[key] = payload[key]
+    events: list[dict[str, Any]] = []
+    for key, label in WORLD_EVENT_LABELS:
+        at = ts_iso(merged.get(key))
+        if not at:
+            continue
+        events.append({"label": label, "at": at})
+    events.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
+    return events[:WORLD_EVENT_LIMIT]
+
+
+def collect(conn: sqlite3.Connection, now_ms: float | None = None) -> dict[str, Any]:
+    now_ms = float(now_ms if now_ms is not None else datetime.now(timezone.utc).timestamp() * 1000)
+    server_cols = table_columns(conn, "rust_servers")
+    servers: list[dict[str, Any]] = []
+    active: dict[str, Any] | None = None
     if table_exists(conn, "rust_servers"):
-        active = conn.execute(
-            """
-            SELECT id, name, ip, port, is_active, map_parse_status, rust_map_size,
-                   tracked_wipe_at, world_event_state_json
-            FROM rust_servers
-            WHERE is_active = 1
-            ORDER BY updated_at DESC
-            LIMIT 1
-            """
-        ).fetchone()
-        if active is None:
-            active = conn.execute(
-                """
-                SELECT id, name, ip, port, is_active, map_parse_status, rust_map_size,
-                       tracked_wipe_at, world_event_state_json
-                FROM rust_servers
-                ORDER BY updated_at DESC
-                LIMIT 1
-                """
-            ).fetchone()
+        select_cols = ["id", "name", "ip", "port", "is_active", "updated_at"]
+        for col in (
+            "map_parse_status",
+            "rust_map_size",
+            "tracked_wipe_at",
+            "world_event_state_json",
+            "fcm_credential_id",
+            "player_id",
+        ):
+            if col in server_cols:
+                select_cols.append(col)
+        for row in conn.execute(
+            f"SELECT {', '.join(select_cols)} FROM rust_servers ORDER BY is_active DESC, updated_at DESC"
+        ):
+            item = {
+                "id": row["id"],
+                "name": row["name"],
+                "endpoint": f"{row['ip']}:{row['port']}",
+                "is_active": bool(row["is_active"]),
+                "map_parse_status": row["map_parse_status"] if "map_parse_status" in row.keys() else None,
+                "map_size": row["rust_map_size"] if "rust_map_size" in row.keys() else None,
+                "tracked_wipe_at": ts_iso(row["tracked_wipe_at"] if "tracked_wipe_at" in row.keys() else None),
+                "fcm_credential_id": row["fcm_credential_id"] if "fcm_credential_id" in row.keys() else None,
+            }
+            servers.append(item)
+            if active is None and item["is_active"]:
+                active = dict(row)
+        if active is None and servers:
+            active = dict(conn.execute(
+                f"SELECT {', '.join(select_cols)} FROM rust_servers ORDER BY updated_at DESC LIMIT 1"
+            ).fetchone() or {})
 
-    fcm_configured = False
-    fcm_active_label = None
+    fcm_rows: list[dict[str, Any]] = []
+    fcm_active: dict[str, Any] | None = None
     if table_exists(conn, "fcm_credentials"):
-        row = conn.execute(
+        for row in conn.execute(
             """
-            SELECT label FROM fcm_credentials
-            WHERE is_active = 1
-            ORDER BY updated_at DESC LIMIT 1
+            SELECT id, label, registered_at, is_active, created_at, updated_at
+            FROM fcm_credentials
+            ORDER BY is_active DESC, updated_at DESC
             """
-        ).fetchone()
-        fcm_configured = row is not None or (
-            conn.execute("SELECT COUNT(*) AS c FROM fcm_credentials").fetchone()["c"] > 0
-        )
-        if row:
-            fcm_active_label = row["label"]
+        ):
+            server_count = 0
+            active_server_name = None
+            if table_exists(conn, "rust_servers") and "fcm_credential_id" in server_cols:
+                matches = [s for s in servers if s.get("fcm_credential_id") == row["id"]]
+                server_count = len(matches)
+                live = next((s for s in matches if s.get("is_active")), matches[0] if matches else None)
+                active_server_name = live["name"] if live else None
+            status = compute_fcm_status(row["registered_at"], now_ms=now_ms, configured=True)
+            cred = {
+                "id": row["id"],
+                "label": row["label"],
+                "is_active": bool(row["is_active"]),
+                "server_count": server_count,
+                "active_server_name": active_server_name,
+                **status,
+            }
+            fcm_rows.append(cred)
+            if fcm_active is None and cred["is_active"]:
+                fcm_active = cred
+        if fcm_active is None and fcm_rows:
+            fcm_active = fcm_rows[0]
+
+    fcm_health = (
+        {
+            "listening": None,
+            "configured": True,
+            "label": fcm_active.get("label"),
+            "registered_at": fcm_active.get("registered_at"),
+            "expires_at": fcm_active.get("expires_at"),
+            "days_remaining": fcm_active.get("days_remaining"),
+            "warning": bool(fcm_active.get("warning")),
+            "expired": bool(fcm_active.get("expired")),
+        }
+        if fcm_active
+        else {
+            "listening": None,
+            "configured": False,
+            "label": None,
+            "registered_at": None,
+            "expires_at": None,
+            "days_remaining": None,
+            "warning": True,
+            "expired": False,
+        }
+    )
 
     user_count = 0
     entity_count = 0
     automation_enabled = 0
+    type_counts: dict[str, int] = {}
     if table_exists(conn, "users"):
         user_count = int(conn.execute("SELECT COUNT(*) AS c FROM users").fetchone()["c"])
     if table_exists(conn, "rust_entities"):
         entity_count = int(conn.execute("SELECT COUNT(*) AS c FROM rust_entities").fetchone()["c"])
+        for row in conn.execute("SELECT entity_type, COUNT(*) AS c FROM rust_entities GROUP BY entity_type"):
+            type_counts[str(row["entity_type"])] = int(row["c"])
     if table_exists(conn, "automation_rules"):
         automation_enabled = int(
             conn.execute("SELECT COUNT(*) AS c FROM automation_rules WHERE enabled = 1").fetchone()["c"]
         )
 
+    server_id = active["id"] if active else None
+    recent_alarms: list[dict[str, Any]] = []
+    if table_exists(conn, "rust_entities"):
+        params: list[Any] = ["smart_alarm"]
+        where = "entity_type = ?"
+        if server_id:
+            where += " AND server_id = ?"
+            params.append(server_id)
+        for row in conn.execute(
+            f"SELECT id, name, display_name, settings_json FROM rust_entities WHERE {where}",
+            params,
+        ):
+            settings = parse_settings(row["settings_json"])
+            alarm = settings.get("alarm") if isinstance(settings.get("alarm"), dict) else {}
+            triggered = unix_to_ms(alarm.get("lastTriggeredAt"))
+            recent_alarms.append(
+                {
+                    "id": row["id"],
+                    "name": row["display_name"] or row["name"],
+                    "last_triggered_at": ts_iso(triggered),
+                    "last_triggered_ms": triggered,
+                }
+            )
+        recent_alarms.sort(key=lambda item: item.get("last_triggered_ms") or 0, reverse=True)
+        fired = [item for item in recent_alarms if item.get("last_triggered_at")]
+        recent_alarms = (fired or recent_alarms)[:ALARM_LIMIT]
+        for item in recent_alarms:
+            item.pop("last_triggered_ms", None)
+
     recent_team: list[dict[str, Any]] = []
     if table_exists(conn, "team_connection_log"):
+        params = []
+        where = ""
+        if server_id:
+            where = " WHERE server_id = ?"
+            params.append(server_id)
         for row in conn.execute(
-            """
+            f"""
             SELECT name, event, occurred_at, created_at
             FROM team_connection_log
-            ORDER BY occurred_at DESC LIMIT 8
-            """
+            {where}
+            ORDER BY occurred_at DESC LIMIT ?
+            """,
+            (*params, TEAM_EVENT_LIMIT),
+        ):
+            event = str(row["event"] or "")
+            kind = "joined" if event == "connected" else "left" if event == "disconnected" else event
+            recent_team.append(
+                {
+                    "kind": kind,
+                    "name": row["name"],
+                    "event": event,
+                    "at": ts_iso(row["occurred_at"] or row["created_at"]),
+                    "grid": None,
+                }
+            )
+    if table_exists(conn, "team_death_log"):
+        params = []
+        where = ""
+        if server_id:
+            where = " WHERE server_id = ?"
+            params.append(server_id)
+        for row in conn.execute(
+            f"""
+            SELECT name, death_time, grid
+            FROM team_death_log
+            {where}
+            ORDER BY death_time DESC LIMIT ?
+            """,
+            (*params, TEAM_EVENT_LIMIT),
         ):
             recent_team.append(
                 {
+                    "kind": "died",
                     "name": row["name"],
-                    "event": row["event"],
-                    "at": ts_iso(row["occurred_at"] or row["created_at"]),
+                    "event": "death",
+                    "at": ts_iso(row["death_time"]),
+                    "grid": row["grid"],
                 }
             )
+    recent_team.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
+    recent_team = recent_team[:TEAM_EVENT_LIMIT]
 
-    world_events = None
-    if active and active["world_event_state_json"]:
-        try:
-            world_events = json.loads(active["world_event_state_json"])
-        except json.JSONDecodeError:
-            world_events = None
+    world_json = active["world_event_state_json"] if active and "world_event_state_json" in active.keys() else None
+    world_events = summarize_world_events(world_json)
 
     return {
         "health": {
@@ -195,32 +420,34 @@ def collect(conn: sqlite3.Connection) -> dict[str, Any]:
                 "reconnectPending": None,
                 "activeServerId": active["id"] if active else None,
             },
-            "fcm": {
-                "listening": None,
-                "configured": fcm_configured,
-                "label": fcm_active_label,
-                "daysRemaining": None,
-                "warning": False,
-                "expired": False,
-            },
+            "fcm": fcm_health,
         },
         "server": (
             {
                 "id": active["id"],
                 "name": active["name"],
                 "endpoint": f"{active['ip']}:{active['port']}",
-                "map_parse_status": active["map_parse_status"],
-                "map_size": active["rust_map_size"],
-                "tracked_wipe_at": ts_iso(active["tracked_wipe_at"]),
+                "map_parse_status": active["map_parse_status"] if "map_parse_status" in active.keys() else None,
+                "map_size": active["rust_map_size"] if "rust_map_size" in active.keys() else None,
+                "tracked_wipe_at": ts_iso(active["tracked_wipe_at"] if "tracked_wipe_at" in active.keys() else None),
             }
             if active
             else None
         ),
+        "servers": [
+            {k: v for k, v in s.items() if k != "fcm_credential_id"}
+            for s in servers[:6]
+        ],
+        "fcm_credentials": fcm_rows,
         "inventory": {
             "user_count": user_count,
             "entity_count": entity_count,
             "automation_enabled_count": automation_enabled,
+            "alarms_paired": type_counts.get("smart_alarm", 0),
+            "switches_paired": type_counts.get("smart_switch", 0),
+            "storage_monitors": type_counts.get("storage_monitor", 0),
         },
+        "recent_alarms": recent_alarms,
         "recent_team_events": recent_team,
         "world_events": world_events,
         "team": None,
@@ -246,7 +473,10 @@ def main() -> int:
         "enrichment": "sqlite",
         "health": None,
         "server": None,
+        "servers": None,
+        "fcm_credentials": None,
         "inventory": None,
+        "recent_alarms": None,
         "recent_team_events": None,
         "world_events": None,
         "team": None,
@@ -288,9 +518,16 @@ def main() -> int:
         data.update(snapshot)
         quality = "ok"
         errors: list[str] = []
-        if not (data.get("health") or {}).get("fcm", {}).get("configured"):
+        fcm = (data.get("health") or {}).get("fcm") or {}
+        if not fcm.get("configured"):
             quality = "degraded"
             errors.append("fcm not configured")
+        elif fcm.get("expired"):
+            quality = "degraded"
+            errors.append("fcm expired")
+        elif fcm.get("warning"):
+            quality = "degraded"
+            errors.append("fcm expiring soon")
         if not data.get("server"):
             quality = "degraded"
             errors.append("no rust server configured")

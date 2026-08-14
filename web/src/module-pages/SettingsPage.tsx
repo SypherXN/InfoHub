@@ -8,8 +8,10 @@ import {
   setTapWakeIdleSeconds,
   type TabletDisplayMode,
 } from '../tabletDisplay'
+import { AdminPairingCard } from '../KioskPairing'
+import { backupPhrase } from '../backup'
 
-export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
+export default function SettingsPage({ hosts, adminMode, dashboard }: ModulePageProps) {
   const [tokenInput, setTokenInput] = useState(getToken())
   const [roleInput, setRoleInput] = useState(getRole() || 'kiosk')
   const [message, setMessage] = useState('')
@@ -20,12 +22,14 @@ export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
   const [installed, setInstalled] = useState<Array<{ id: string; name: string; version: string }>>([])
   const [displayMode, setDisplayMode] = useState<TabletDisplayMode>(getTabletDisplayMode())
   const [idleMinutes, setIdleMinutes] = useState(Math.round(getTapWakeIdleSeconds() / 60))
+  const dbBackup = backupPhrase(dashboard?.backup)
+  const keepDays = dashboard?.backup?.keep_days ?? 7
 
   useEffect(() => {
     if (!adminMode || !selectedHost) return
     client.getHostModules(selectedHost).then((cfg) => {
-      setModules(cfg.modules)
-      setInstalled(cfg.installed)
+      setModules(cfg.modules ?? [])
+      setInstalled(cfg.installed ?? [])
     }).catch((e) => setMessage(String(e)))
   }, [adminMode, selectedHost])
 
@@ -106,6 +110,16 @@ export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
         )}
       </div>
 
+      <div className="card">
+        <div className="card-title-row">
+          <strong>InfoHub database</strong>
+          <span className={`badge ${dbBackup?.ok ? 'ok' : 'warn'}`}>{dbBackup?.short || 'None'}</span>
+        </div>
+        <p className="muted small" style={{ marginTop: 10 }}>
+          {dbBackup?.text || 'No backup yet'} · keeping {keepDays} days
+        </p>
+      </div>
+
       <div className="card no-swipe">
         <strong>Device credentials</strong>
         <label className="field">
@@ -144,9 +158,11 @@ export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
         {message && <p className="muted">{message}</p>}
       </div>
 
+      {adminMode && <AdminPairingCard />}
+
       <div className="card no-swipe">
         <strong>Enroll this device</strong>
-        <p className="muted small">Paste a one-use enrollment token to mint a kiosk credential for this tablet.</p>
+        <p className="muted small">Advanced: paste a one-use enrollment token if you are not using 6-digit pairing.</p>
         <label className="field">
           <span>Enrollment token</span>
           <input value={enrollInput} onChange={(e) => setEnrollInput(e.target.value)} placeholder="enroll_…" />
@@ -233,7 +249,7 @@ export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
             </div>
             {installed.length === 0 && <p className="muted">No modules installed on this host.</p>}
             {installed.map((inst) => {
-              const cfg = modules.find((m) => m.id === inst.id) || { id: inst.id, enabled: false }
+              const cfg = (modules ?? []).find((m) => m.id === inst.id) || { id: inst.id, enabled: false }
               return (
                 <label key={inst.id} className="toggle-row">
                   <div>
@@ -246,7 +262,7 @@ export default function SettingsPage({ hosts, adminMode }: ModulePageProps) {
                     type="checkbox"
                     checked={!!cfg.enabled}
                     onChange={(e) => {
-                      const next = modules.filter((m) => m.id !== inst.id)
+                      const next = (modules ?? []).filter((m) => m.id !== inst.id)
                       next.push({ ...cfg, enabled: e.target.checked })
                       setModules(next)
                     }}

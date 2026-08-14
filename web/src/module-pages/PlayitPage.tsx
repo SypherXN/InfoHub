@@ -1,5 +1,6 @@
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
+import TunnelAddresses from './TunnelAddresses'
 
 type PlayitTunnel = {
   id?: string
@@ -53,7 +54,12 @@ export default function PlayitPage({ hosts, moduleId = 'playit' }: ModulePagePro
       {views.map(({ host, view }) => {
         const data = (view?.data || {}) as PlayitData
         const tone = view?.quality === 'ok' && !view.stale ? 'ok' : 'warn'
-        const tunnels = data.tunnels || []
+        const tunnels = [...(data.tunnels || [])].sort((a, b) => {
+          const ao = a.online ? 0 : 1
+          const bo = b.online ? 0 : 1
+          if (ao !== bo) return ao - bo
+          return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
+        })
         const agent = data.agent
 
         return (
@@ -111,12 +117,7 @@ export default function PlayitPage({ hosts, moduleId = 'playit' }: ModulePagePro
                     {t.agent_name ? ` · ${t.agent_name}` : ''}
                     {t.region ? ` · ${t.region}` : ''}
                   </div>
-                  {(t.addresses || []).length > 0 && (
-                    <div className="code-inline" style={{ display: 'block', marginTop: 10, userSelect: 'text' }}>
-                      {(t.addresses || []).join('\n')}
-                    </div>
-                  )}
-                  {t.local && <div className="muted small" style={{ marginTop: 8 }}>Local {t.local}</div>}
+                  <TunnelAddresses addresses={t.addresses} local={t.local} />
                   {(t.offline_reasons || []).length > 0 && (
                     <div className="error" style={{ marginTop: 8 }}>
                       {(t.offline_reasons || []).join(', ')}

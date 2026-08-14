@@ -78,7 +78,7 @@ type HostModuleConfig struct {
 	HostID    string                `json:"host_id"`
 	Revision  int                   `json:"revision"`
 	Modules   []ModuleConfigEntry   `json:"modules"`
-	Installed []ModuleInventoryItem `json:"installed,omitempty"`
+	Installed []ModuleInventoryItem `json:"installed"`
 }
 
 type UpdateHostModuleConfig struct {
@@ -95,15 +95,15 @@ type ModuleDataPayload struct {
 }
 
 type HostSummary struct {
-	ID           string               `json:"id"`
-	Hostname     string               `json:"hostname"`
-	OS           string               `json:"os,omitempty"`
-	Arch         string               `json:"arch,omitempty"`
-	AgentVersion string               `json:"agent_version,omitempty"`
-	LastSeenAt   time.Time            `json:"last_seen_at"`
-	Stale        bool                 `json:"stale"`
-	Latest       map[string]any       `json:"latest,omitempty"`
-	Modules      []ModuleConfigEntry  `json:"modules,omitempty"`
+	ID           string                    `json:"id"`
+	Hostname     string                    `json:"hostname"`
+	OS           string                    `json:"os,omitempty"`
+	Arch         string                    `json:"arch,omitempty"`
+	AgentVersion string                    `json:"agent_version,omitempty"`
+	LastSeenAt   time.Time                 `json:"last_seen_at"`
+	Stale        bool                      `json:"stale"`
+	Latest       map[string]any            `json:"latest,omitempty"`
+	Modules      []ModuleConfigEntry       `json:"modules,omitempty"`
 	ModuleData   map[string]ModuleDataView `json:"module_data,omitempty"`
 }
 
@@ -125,10 +125,23 @@ type DashboardPage struct {
 }
 
 type Dashboard struct {
-	GeneratedAt time.Time      `json:"generated_at"`
-	Hosts       []HostSummary  `json:"hosts"`
+	GeneratedAt time.Time       `json:"generated_at"`
+	Hosts       []HostSummary   `json:"hosts"`
 	Pages       []DashboardPage `json:"pages"`
-	ModuleData  map[string]any `json:"module_data,omitempty"`
+	ModuleData  map[string]any  `json:"module_data,omitempty"`
+	Backup      DBBackupStatus  `json:"backup"`
+}
+
+type DBBackupStatus struct {
+	Found     bool       `json:"found"`
+	NewestAt  *time.Time `json:"newest_at,omitempty"`
+	Filename  string     `json:"filename,omitempty"`
+	AgeHours  *float64   `json:"age_hours,omitempty"`
+	SizeBytes int64      `json:"size_bytes,omitempty"`
+	Stale     bool       `json:"stale"`
+	KeepDays  int        `json:"keep_days"`
+	Count     int        `json:"count"`
+	Error     string     `json:"error,omitempty"`
 }
 
 type HistorySample struct {
@@ -153,6 +166,55 @@ type EnrollmentToken struct {
 	Role      Role      `json:"role"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Label     string    `json:"label,omitempty"`
+}
+
+type PairingCreateRequest struct {
+	Hostname     string `json:"hostname"`
+	OS           string `json:"os"`
+	Arch         string `json:"arch"`
+	AgentVersion string `json:"agent_version"`
+}
+
+type PairingCreateResponse struct {
+	RequestID        string    `json:"request_id"`
+	ClaimToken       string    `json:"claim_token"`
+	Code             string    `json:"code"`
+	ExpiresAt        time.Time `json:"expires_at"`
+	PollAfterSeconds int       `json:"poll_after_seconds"`
+}
+
+type PairingPollRequest struct {
+	RequestID  string `json:"request_id"`
+	ClaimToken string `json:"claim_token"`
+}
+
+type PairingPollResponse struct {
+	Status     string `json:"status"`
+	DeviceID   string `json:"device_id,omitempty"`
+	Credential string `json:"credential,omitempty"`
+	Role       Role   `json:"role,omitempty"`
+}
+
+type PairingApproveRequest struct {
+	Code string `json:"code"`
+}
+
+type PairingApproveResponse struct {
+	RequestID string `json:"request_id"`
+	Hostname  string `json:"hostname"`
+	Role      Role   `json:"role"`
+	DeviceID  string `json:"device_id"`
+	Status    string `json:"status"`
+}
+
+type PairingRequestSummary struct {
+	ID        string    `json:"id"`
+	Hostname  string    `json:"hostname"`
+	OS        string    `json:"os,omitempty"`
+	Arch      string    `json:"arch,omitempty"`
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // ModuleManifest is the on-disk module.json consumed by the agent.

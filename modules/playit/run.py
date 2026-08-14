@@ -139,19 +139,32 @@ def connect_address_strings(addrs: Any) -> list[str]:
     return out[:6]
 
 
+def origin_agent_and_local(origin: Any) -> tuple[str | None, str | None]:
+    """Agent name + local bind from a v1 tunnel origin."""
+    if not isinstance(origin, dict) or origin.get("type") != "agent":
+        return None, None
+    details = origin.get("details") if isinstance(origin.get("details"), dict) else {}
+    agent_name = details.get("name")
+    cfg = details.get("config_data") if isinstance(details.get("config_data"), dict) else {}
+    fields: dict[str, Any] = {}
+    for item in cfg.get("fields") or []:
+        if isinstance(item, dict) and item.get("name"):
+            fields[str(item["name"])] = item.get("value")
+    ip = fields.get("local_ip")
+    port = fields.get("local_port")
+    local = None
+    if ip not in (None, ""):
+        local = f"{ip}:{port}" if port not in (None, "") else str(ip)
+    return (str(agent_name) if agent_name else None), local
+
+
 def summarize_tunnel_v1(t: dict[str, Any]) -> dict[str, Any]:
     offline = t.get("offline_reasons") or []
     if not isinstance(offline, list):
         offline = [offline] if offline else []
     enabled = bool(t.get("user_enabled", True))
     online = enabled and len(offline) == 0
-    origin = t.get("origin") if isinstance(t.get("origin"), dict) else {}
-    agent_name = None
-    local = None
-    if origin.get("type") == "agent":
-        details = origin.get("details") if isinstance(origin.get("details"), dict) else {}
-        agent_name = details.get("name")
-        # local fields may be nested in config_data later; keep name for now
+    agent_name, local = origin_agent_and_local(t.get("origin"))
     # Older allocation-style fields may also appear via public_allocations.
     addresses = connect_address_strings(t.get("connect_addresses"))
     for alloc in t.get("public_allocations") or []:

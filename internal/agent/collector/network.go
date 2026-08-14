@@ -7,9 +7,12 @@ import (
 	"net"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/SypherXN/InfoHub/internal/models"
@@ -62,6 +65,11 @@ func collectNetwork(now time.Time, state map[string]any) []models.MetricPoint {
 		state["public_ip"] = pub
 	}
 
+	if lat, latMetrics := collectLatency(now); lat != nil {
+		network["latency"] = lat
+		metrics = append(metrics, latMetrics...)
+	}
+
 	state["network"] = network
 	return metrics
 }
@@ -101,7 +109,7 @@ func collectLocalIPs() (ipv4, ipv6 string, all []string) {
 			if ip == nil || !ip.IsGlobalUnicast() {
 				continue
 			}
-			if isTailscaleIP(ip) {
+			if isTailscaleIP(ip) || isHamachiIP(ip) {
 				continue
 			}
 			if seen[ipStr] {
@@ -122,6 +130,7 @@ func collectLocalIPs() (ipv4, ipv6 string, all []string) {
 }
 
 func skipIface(name string) bool {
+	name = strings.ToLower(name)
 	switch {
 	case name == "lo", name == "lo0":
 		return true
@@ -136,11 +145,25 @@ func skipIface(name string) bool {
 		strings.HasPrefix(name, "ts-"),
 		strings.HasPrefix(name, "wg"),
 		strings.HasPrefix(name, "tun"),
-		strings.HasPrefix(name, "tap"):
+		strings.HasPrefix(name, "tap"),
+		name == "ham0",
+		strings.Contains(name, "hamachi"):
 		return true
 	default:
 		return false
 	}
+}
+
+func isHamachiIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	// LogMeIn Hamachi hijacks 25.0.0.0/8.
+	if v4 := ip.To4(); v4 != nil {
+		return v4[0] == 25
+	}
+	// Hamachi IPv6 2620:9b::/32
+	return len(ip) == net.IPv6len && ip[0] == 0x26 && ip[1] == 0x20 && ip[2] == 0x00 && ip[3] == 0x9b
 }
 
 func isTailscaleIP(ip net.IP) bool {
@@ -169,7 +192,7 @@ func primaryOutboundIP() string {
 		return ""
 	}
 	ip := addr.IP
-	if ip.IsLoopback() || !ip.IsGlobalUnicast() || isTailscaleIP(ip) {
+	if ip.IsLoopback() || !ip.IsGlobalUnicast() || isTailscaleIP(ip) || isHamachiIP(ip) {
 		return ""
 	}
 	return ip.String()
@@ -226,6 +249,7 @@ func collectTailscale() map[string]any {
 	}
 
 	online := strings.EqualFold(status.BackendState, "Running")
+	var selfRx, selfTx int64
 	if status.Self != nil {
 		out["dns_name"] = strings.TrimSuffix(status.Self.DNSName, ".")
 		out["hostname"] = status.Self.HostName
@@ -236,6 +260,9 @@ func collectTailscale() map[string]any {
 		}
 		if status.Self.Relay != "" {
 			out["relay"] = status.Self.Relay
+		}
+		if exp := rfc3339Time(status.Self.KeyExpiry); exp != "" {
+			out["key_expiry"] = exp
 		}
 	}
 	out["online"] = online
@@ -251,14 +278,21 @@ func collectTailscale() map[string]any {
 		if peer.Online {
 			peerOnline++
 		}
+		selfRx += peer.RxBytes
+		selfTx += peer.TxBytes
 		entry := map[string]any{
-			"hostname": peer.HostName,
-			"dns_name": strings.TrimSuffix(peer.DNSName, "."),
-			"os":       peer.OS,
-			"online":   peer.Online,
-			"active":   peer.Active,
+			"hostname":  peer.HostName,
+			"dns_name":  strings.TrimSuffix(peer.DNSName, "."),
+			"os":        peer.OS,
+			"online":    peer.Online,
+			"active":    peer.Active,
 			"exit_node": peer.ExitNode,
-			"relay":    peer.Relay,
+			"relay":     peer.Relay,
+			"rx_bytes":  peer.RxBytes,
+			"tx_bytes":  peer.TxBytes,
+		}
+		if exp := rfc3339Time(peer.KeyExpiry); exp != "" {
+			entry["key_expiry"] = exp
 		}
 		for _, ipStr := range peer.TailscaleIPs {
 			ip := net.ParseIP(ipStr)
@@ -297,6 +331,11 @@ func collectTailscale() map[string]any {
 	}
 	out["peer_count"] = peerCount
 	out["peer_online_count"] = peerOnline
+	out["rx_bytes"] = selfRx
+	out["tx_bytes"] = selfTx
+	if tailscalePingEnabled {
+		attachPeerLatencies(peers)
+	}
 	out["peers"] = peers
 
 	if len(status.Health) > 0 {
@@ -306,14 +345,14 @@ func collectTailscale() map[string]any {
 }
 
 type tailscaleStatusJSON struct {
-	Version          string                        `json:"Version"`
-	BackendState     string                        `json:"BackendState"`
-	TailscaleIPs     []string                      `json:"TailscaleIPs"`
-	Self             *tailscalePeerJSON            `json:"Self"`
-	Peer             map[string]*tailscalePeerJSON `json:"Peer"`
-	Health           []string                      `json:"Health"`
-	MagicDNSSuffix   string                        `json:"MagicDNSSuffix"`
-	CurrentTailnet   *struct {
+	Version        string                        `json:"Version"`
+	BackendState   string                        `json:"BackendState"`
+	TailscaleIPs   []string                      `json:"TailscaleIPs"`
+	Self           *tailscalePeerJSON            `json:"Self"`
+	Peer           map[string]*tailscalePeerJSON `json:"Peer"`
+	Health         []string                      `json:"Health"`
+	MagicDNSSuffix string                        `json:"MagicDNSSuffix"`
+	CurrentTailnet *struct {
 		Name           string `json:"Name"`
 		MagicDNSSuffix string `json:"MagicDNSSuffix"`
 	} `json:"CurrentTailnet"`
@@ -330,18 +369,48 @@ type tailscalePeerJSON struct {
 	Relay        string     `json:"Relay"`
 	CurAddr      string     `json:"CurAddr"`
 	LastSeen     *time.Time `json:"LastSeen"`
+	KeyExpiry    *time.Time `json:"KeyExpiry"`
+	RxBytes      int64      `json:"RxBytes"`
+	TxBytes      int64      `json:"TxBytes"`
+}
+
+var (
+	tailscalePingEnabled = true
+	pingLatencyMS        = regexp.MustCompile(`(?i)\bin\s+(\d+(?:\.\d+)?)\s*ms\b`)
+)
+
+func rfc3339Time(t *time.Time) string {
+	if t == nil || t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func parsePingLatencyMS(output string) (float64, bool) {
+	m := pingLatencyMS.FindStringSubmatch(output)
+	if m == nil {
+		return 0, false
+	}
+	ms, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return 0, false
+	}
+	return ms, true
+}
+
+func tailscaleBins() []string {
+	if isWindows() {
+		return []string{"tailscale.exe", "tailscale"}
+	}
+	return []string{"tailscale"}
 }
 
 func runTailscaleStatusJSON() ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	candidates := []string{"tailscale"}
-	if isWindows() {
-		candidates = append([]string{"tailscale.exe"}, candidates...)
-	}
 	var lastErr error
-	for _, bin := range candidates {
+	for _, bin := range tailscaleBins() {
 		cmd := exec.CommandContext(ctx, bin, "status", "--json")
 		out, err := cmd.Output()
 		if err == nil {
@@ -350,6 +419,72 @@ func runTailscaleStatusJSON() ([]byte, error) {
 		lastErr = err
 	}
 	return nil, lastErr
+}
+
+func attachPeerLatencies(peers []map[string]any) {
+	type target struct {
+		idx  int
+		addr string
+	}
+	targets := make([]target, 0, 8)
+	for i, peer := range peers {
+		online, _ := peer["online"].(bool)
+		if !online {
+			continue
+		}
+		addr, _ := peer["ipv4"].(string)
+		if addr == "" {
+			addr, _ = peer["hostname"].(string)
+		}
+		if addr == "" {
+			continue
+		}
+		targets = append(targets, target{idx: i, addr: addr})
+		if len(targets) >= 8 {
+			break
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+
+	var (
+		wg sync.WaitGroup
+		mu sync.Mutex
+	)
+	for _, t := range targets {
+		wg.Add(1)
+		go func(t target) {
+			defer wg.Done()
+			ms, ok := pingTailscalePeer(t.addr)
+			if !ok {
+				return
+			}
+			mu.Lock()
+			peers[t.idx]["latency_ms"] = ms
+			mu.Unlock()
+		}(t)
+	}
+	wg.Wait()
+}
+
+func pingTailscalePeer(addr string) (float64, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	defer cancel()
+	var lastOut []byte
+	for _, bin := range tailscaleBins() {
+		cmd := exec.CommandContext(ctx, bin, "ping", "--until-direct=false", "-c", "1", "--timeout", "1s", addr)
+		out, err := cmd.CombinedOutput()
+		lastOut = out
+		if ms, ok := parsePingLatencyMS(string(out)); ok {
+			return ms, true
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		_ = err
+	}
+	return parsePingLatencyMS(string(lastOut))
 }
 
 func findTailscaleInterfaceIP() string {

@@ -1,16 +1,8 @@
 import { useEffect, useState } from 'react'
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts'
 import { client, type HistorySample, type HostSummary, type ModuleDataView } from '../api'
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
+import { ChartSyncGroup, SimpleChartCard, historyChartPoint, type SimpleChartPoint } from '../SyncedCharts'
 
 type ProblemBucket = {
   times?: string
@@ -18,7 +10,7 @@ type ProblemBucket = {
   count?: number
 }
 
-type SeriesPoint = { t?: string; v?: number }
+type SeriesPoint = { t?: string; v?: number; ts?: number }
 
 type UpsEvent = {
   id?: number | null
@@ -104,7 +96,13 @@ const REGULATION_ROWS = [
   { key: 'regulation', label: 'Regular total' },
 ] as const
 
+const COMM_LOST_IDS = new Set([80, 82, 84, 85, 86])
 const HISTORY_HOURS = 168
+
+function isNoisyUpsEvent(ev: UpsEvent): boolean {
+  if (typeof ev.id === 'number' && COMM_LOST_IDS.has(ev.id)) return true
+  return /communication with the ups/i.test(ev.text || '')
+}
 
 function sourceLabel(data: CyberPowerData): string {
   if (data.hid) return 'USB HID'
@@ -130,24 +128,27 @@ function powerRating(ident: CyberPowerData['ident']): string | null {
   return null
 }
 
-function localSeries(points?: SeriesPoint[]): { t: string; v: number }[] {
+function localSeries(points?: SeriesPoint[]): SimpleChartPoint[] {
   return (points || [])
     .filter((p) => p.t && typeof p.v === 'number' && Number.isFinite(p.v))
-    .map((p) => ({ t: String(p.t), v: Number(p.v) }))
+    .map((p) => ({
+      t: String(p.t),
+      v: Number(p.v),
+      ...(typeof p.ts === 'number' && Number.isFinite(p.ts) ? { ts: p.ts } : {}),
+    }))
 }
 
-function chartPoints(api: HistorySample[], local?: SeriesPoint[]): { data: { t: string; v: number }[]; window: string } {
+function chartPoints(api: HistorySample[], local?: SeriesPoint[]): { data: SimpleChartPoint[]; window: string } {
   if (api.length >= 2) {
     return {
-      data: downsample(api, 96).map((s) => ({
-        t: new Date(s.observed_at).toLocaleString([], {
+      data: downsample(api, 96).map((s) =>
+        historyChartPoint(s.observed_at, s.value, {
           month: 'numeric',
           day: 'numeric',
           hour: 'numeric',
           minute: '2-digit',
         }),
-        v: Number(s.value.toFixed(1)),
-      })),
+      ),
       window: '7d',
     }
   }
@@ -233,6 +234,7 @@ function HostUpsPanel({ host, view }: { host: HostSummary; view: ModuleDataView 
   const loadChart = chartPoints(loadHist)
   const wattsChart = chartPoints(wattsHist)
   const runtimeChart = chartPoints(runtimeHist, data.series?.runtime_minutes)
+  const events = (data.events || []).filter((ev) => !isNoisyUpsEvent(ev))
 
   return (
     <>
@@ -307,13 +309,13 @@ function HostUpsPanel({ host, view }: { host: HostSummary; view: ModuleDataView 
         {view.error && <p className="error" style={{ marginTop: 12 }}>{view.error}</p>}
       </div>
 
-      <div className="chart-grid">
-        <ChartCard title={`Battery % (${batteryChart.window})`} data={batteryChart.data} color="#3ecf8e" domain={[0, 100]} />
-        <ChartCard title={`Output V (${voltChart.window})`} data={voltChart.data} color="#5b8cff" domain={['auto', 'auto']} />
-        <ChartCard title={`Load % (${loadChart.window})`} data={loadChart.data} color="#f0a05a" domain={[0, 100]} />
-        <ChartCard title={`Watts (${wattsChart.window})`} data={wattsChart.data} color="#c084fc" domain={['auto', 'auto']} />
-        <ChartCard title={`Runtime min (${runtimeChart.window})`} data={runtimeChart.data} color="#ff7b7b" domain={['auto', 'auto']} />
-      </div>
+      <ChartSyncGroup id={`ups-${host.id}`}>
+        <SimpleChartCard title={`Battery % (${batteryChart.window})`} data={batteryChart.data} color="#3ecf8e" domain={[0, 100]} unit="%" minPoints={2} />
+        <SimpleChartCard title={`Output V (${voltChart.window})`} data={voltChart.data} color="#5b8cff" domain={['auto', 'auto']} unit="V" minPoints={2} />
+        <SimpleChartCard title={`Load % (${loadChart.window})`} data={loadChart.data} color="#f0a05a" domain={[0, 100]} unit="%" minPoints={2} />
+        <SimpleChartCard title={`Watts (${wattsChart.window})`} data={wattsChart.data} color="#c084fc" domain={['auto', 'auto']} unit="W" minPoints={2} />
+        <SimpleChartCard title={`Runtime min (${runtimeChart.window})`} data={runtimeChart.data} color="#ff7b7b" domain={['auto', 'auto']} unit="min" minPoints={2} />
+      </ChartSyncGroup>
 
       <div className="card">
         <div className="card-title-row"><strong>Hardware Information</strong></div>
@@ -343,11 +345,11 @@ function HostUpsPanel({ host, view }: { host: HostSummary; view: ModuleDataView 
       {data.events && (
         <div className="card">
           <div className="card-title-row"><strong>Event Logs</strong></div>
-          {data.events.length === 0 ? (
+          {events.length === 0 ? (
             <p className="muted">No events in PowerPanel log</p>
           ) : (
             <ul className="event-log">
-              {data.events.map((ev, i) => (
+              {events.map((ev, i) => (
                 <li key={`${ev.at}-${ev.id}-${i}`} className="event-log-row">
                   <span className={`event-dot ${ev.tone || 'info'}`} />
                   <div>
@@ -406,39 +408,6 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
     <div className="stat">
       <div className="muted small">{label}</div>
       <div className={`stat-value ${ok === false ? 'error' : ''}`}>{value}</div>
-    </div>
-  )
-}
-
-function ChartCard({
-  title,
-  data,
-  color,
-  domain,
-}: {
-  title: string
-  data: { t: string; v: number }[]
-  color: string
-  domain: [number | string, number | string]
-}) {
-  return (
-    <div className="card chart-card no-swipe">
-      <div className="card-title-row"><strong>{title}</strong></div>
-      <div className="chart-wrap">
-        {data.length < 2 ? (
-          <div className="muted">No history yet</div>
-        ) : (
-          <ResponsiveContainer width="100%" height={180}>
-            <LineChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-              <XAxis dataKey="t" hide />
-              <YAxis domain={domain} width={36} stroke="#8b93a7" />
-              <Tooltip />
-              <Line type="monotone" dataKey="v" stroke={color} dot={false} strokeWidth={2} />
-            </LineChart>
-          </ResponsiveContainer>
-        )}
-      </div>
     </div>
   )
 }

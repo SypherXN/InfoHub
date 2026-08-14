@@ -67,6 +67,39 @@ func TestDiscoverAndRunFixture(t *testing.T) {
 	}
 }
 
+func TestRunPythonModule(t *testing.T) {
+	dir := t.TempDir()
+	modDir := filepath.Join(dir, "pyhello")
+	if err := os.MkdirAll(modDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/usr/bin/env python3\nimport json\nprint(json.dumps({\"quality\":\"ok\",\"data\":{\"hello\":True}}))\n"
+	if err := os.WriteFile(filepath.Join(modDir, "run.py"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{
+  "id":"pyhello","version":"0.0.1","name":"Py","ui_page_id":"pyhello","schema_version":1,
+  "executable":"run.py","timeout_seconds":5,"max_output_bytes":1024
+}`
+	if err := os.WriteFile(filepath.Join(modDir, "module.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	found, err := module.Discover(dir)
+	if err != nil || len(found) != 1 {
+		t.Fatalf("discover: %v %#v", err, found)
+	}
+	out, err := module.Run(context.Background(), found[0], module.RunInput{HostID: "h1"}, 5*time.Second, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Quality != "ok" {
+		t.Fatalf("quality=%s error=%s", out.Quality, out.Error)
+	}
+	if out.Data["hello"] != true {
+		t.Fatalf("unexpected data: %#v", out.Data)
+	}
+}
+
 func TestRunRejectsLargeOutput(t *testing.T) {
 	dir := t.TempDir()
 	modDir := filepath.Join(dir, "big")

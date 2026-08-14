@@ -1,22 +1,31 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { client, getRole, getToken, type Dashboard } from './api'
+import { buildNavPages } from './nav'
+import { lockSwipeAxis, pageSwipeDirection, touchById } from './swipe'
 import { resolvePage } from './module-pages/registry'
+import HostPage from './module-pages/HostPage'
 import TapWakeOverlay from './TapWakeOverlay'
+import { KioskPairingCard } from './KioskPairing'
 import './App.css'
 
 export default function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [pageIndex, setPageIndex] = useState(0)
+  const [pageId, setPageId] = useState('overview')
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null)
-  const touchStartX = useRef<number | null>(null)
-  const touchStartTarget = useRef<EventTarget | null>(null)
+  const gesture = useRef<{
+    x: number
+    y: number
+    id: number
+    axis: 'h' | 'v' | null
+    target: EventTarget | null
+  } | null>(null)
 
   const token = getToken()
 
   const refresh = useCallback(async () => {
     if (!token) {
-      setError('Set a kiosk or admin token in Settings (swipe to the last page after loading demo mode), or paste a token below.')
+      setError('This tablet is not enrolled yet.')
       return
     }
     try {
@@ -84,29 +93,44 @@ export default function App() {
     }
   }, [token, refresh])
 
-  const pages = useMemo(() => {
-    if (dashboard?.pages?.length) return dashboard.pages
-    return [
-      { id: 'overview', kind: 'core' as const, title: 'Overview', ui_page_id: 'overview' },
-      { id: 'system', kind: 'core' as const, title: 'System', ui_page_id: 'system' },
-      { id: 'settings', kind: 'core' as const, title: 'Settings', ui_page_id: 'settings' },
-    ]
-  }, [dashboard])
+  const pages = useMemo(() => buildNavPages(dashboard?.hosts || []), [dashboard])
+
+  const pageIndex = Math.max(
+    0,
+    pages.findIndex((p) => p.id === pageId),
+  )
+  const current = pages[pageIndex] || pages[0]
+  const reg = current?.ui_page_id === 'host' ? null : resolvePage(current?.ui_page_id)
+  const Page = current?.ui_page_id === 'host' ? HostPage : reg!.component
+
+  const openHost = (id: string) => {
+    setSelectedHostId(id)
+    setPageId(`host:${id}`)
+  }
 
   useEffect(() => {
-    if (pageIndex >= pages.length) setPageIndex(Math.max(0, pages.length - 1))
-  }, [pages, pageIndex])
+    if (current?.host_id) setSelectedHostId(current.host_id)
+  }, [current?.host_id])
 
-  const current = pages[pageIndex]
-  const reg = resolvePage(current?.ui_page_id)
-  const Page = reg.component
+  useEffect(() => {
+    const el = document.querySelector<HTMLElement>('.page-tab.active')
+    if (typeof el?.scrollIntoView === 'function') {
+      el.scrollIntoView({ inline: 'center', block: 'nearest' })
+    }
+  }, [pageId])
 
   const go = (delta: number) => {
-    setPageIndex((i) => Math.min(pages.length - 1, Math.max(0, i + delta)))
+    const next = Math.min(pages.length - 1, Math.max(0, pageIndex + delta))
+    const id = pages[next]?.id
+    if (id) setPageId(id)
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+        return
+      }
       if (e.key === 'ArrowRight') go(1)
       if (e.key === 'ArrowLeft') go(-1)
     }
@@ -115,36 +139,50 @@ export default function App() {
   })
 
   const onTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.changedTouches[0]?.clientX ?? null
-    touchStartTarget.current = e.target
+    const t = e.changedTouches[0]
+    if (!t) return
+    gesture.current = { x: t.clientX, y: t.clientY, id: t.identifier, axis: null, target: e.target }
   }
-  const onTouchEnd = (e: React.TouchEvent) => {
-    const start = touchStartX.current
-    touchStartX.current = null
-    if (start == null) return
-    const el = touchStartTarget.current as HTMLElement | null
+  const onTouchMove = (e: React.TouchEvent) => {
+    const start = gesture.current
+    if (!start || start.axis) return
+    const t = touchById(e.changedTouches, start.id) || touchById(e.touches, start.id)
+    if (!t) return
+    const axis = lockSwipeAxis(t.clientX - start.x, t.clientY - start.y)
+    if (axis) start.axis = axis
+  }
+  const endGesture = (e: React.TouchEvent) => {
+    const start = gesture.current
+    if (!start) return
+    const t = touchById(e.changedTouches, start.id)
+    gesture.current = null
+    if (!t) return
+    const el = start.target as HTMLElement | null
     if (el?.closest?.('.no-swipe')) return
-    const end = e.changedTouches[0]?.clientX ?? start
-    const dx = end - start
-    if (Math.abs(dx) < 60) return
-    if (dx < 0) go(1)
-    else go(-1)
+    const dir = pageSwipeDirection(t.clientX - start.x, t.clientY - start.y, start.axis)
+    if (dir === 'left') go(1)
+    else if (dir === 'right') go(-1)
   }
 
   const isAdmin = getRole() === 'admin'
 
   return (
-    <div className="app" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className="app" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={endGesture} onTouchCancel={() => { gesture.current = null }}>
       <div className="topbar">
-        <div className="brand">InfoHub</div>
-        <div className="page-dots">
+        <button className="brand" type="button" onClick={() => setPageId('overview')}>
+          InfoHub
+        </button>
+        <div className="page-tabs no-swipe" role="tablist" aria-label="Devices">
           {pages.map((p, i) => (
             <button
               key={p.id}
-              className={i === pageIndex ? 'dot active' : 'dot'}
-              aria-label={p.title}
-              onClick={() => setPageIndex(i)}
-            />
+              role="tab"
+              aria-selected={i === pageIndex}
+              className={i === pageIndex ? 'page-tab active' : 'page-tab'}
+              onClick={() => setPageId(p.id)}
+            >
+              {p.title}
+            </button>
           ))}
         </div>
         <div className="nav-btns no-swipe">
@@ -155,24 +193,28 @@ export default function App() {
 
       {error && !dashboard && (
         <div className="page">
+          <KioskPairingCard />
           <div className="card">
             <strong>Connect the tablet</strong>
             <p className="muted">{error}</p>
-            <p className="muted">Swipe right for Settings once the shell loads, or set localStorage keys <code>infohub_token</code> / <code>infohub_role</code>.</p>
+            <p className="muted">
+              Request enrollment above, then approve the 6-digit code from Settings on an admin device. You can also
+              swipe to Settings to paste a token.
+            </p>
           </div>
         </div>
       )}
 
       <Page
-        dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages }}
+        dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages: [] }}
         hosts={dashboard?.hosts || []}
-        selectedHostId={selectedHostId}
+        selectedHostId={current?.host_id || selectedHostId}
         onSelectHost={setSelectedHostId}
-        moduleId={current?.module_id}
+        onOpenHost={openHost}
         adminMode={isAdmin}
       />
 
-      <div className="page-label">{current?.title || reg.title}</div>
+      <div className="page-label">{current?.title || reg?.title}</div>
       <TapWakeOverlay />
     </div>
   )

@@ -82,6 +82,29 @@ func main() {
 		}
 	}()
 
+	if err := st.BackupNow(time.Now().UTC()); err != nil {
+		log.Error("db backup", "err", err)
+	} else {
+		log.Info("db backup complete")
+	}
+
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := st.BackupNow(time.Now().UTC()); err != nil {
+					log.Error("db backup", "err", err)
+					continue
+				}
+				log.Info("db backup complete")
+			}
+		}
+	}()
+
 	go func() {
 		log.Info("infohub api listening", "addr", cfg.ListenAddr, "web", webDir)
 		if err := httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {

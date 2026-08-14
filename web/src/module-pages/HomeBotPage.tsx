@@ -1,5 +1,6 @@
 import type { ModulePageProps } from './registry'
 import { timeAgo, formatBytes } from '../format'
+import { backupPhrase, type BackupInfo } from '../backup'
 
 type HomeBotData = {
   source?: string
@@ -29,6 +30,7 @@ type HomeBotData = {
   budget_alerts?: { pending_count?: number }
   google_calendar?: { connected?: boolean; last_sync_at?: string | null; last_error?: string | null }
   ops?: { database_bytes?: number; table_counts?: Record<string, number | undefined> }
+  backup?: BackupInfo
 }
 
 export default function HomeBotPage({ hosts, moduleId = 'homebot' }: ModulePageProps) {
@@ -54,6 +56,7 @@ export default function HomeBotPage({ hosts, moduleId = 'homebot' }: ModulePageP
         const data = (view?.data || {}) as HomeBotData
         const tone = view?.quality === 'ok' && !view.stale ? 'ok' : 'warn'
         const budget = data.budget
+        const backup = backupPhrase(data.backup)
 
         return (
           <div key={host.id} className={`card ${view?.stale ? 'stale' : ''}`}>
@@ -85,6 +88,7 @@ export default function HomeBotPage({ hosts, moduleId = 'homebot' }: ModulePageP
               <Stat label="Buy" value={String(data.buy_active?.count ?? '—')} />
               <Stat label="Stale buy" value={String(data.buy_stale?.count ?? '—')} ok={(data.buy_stale?.count ?? 0) === 0} />
               <Stat label="Budget alerts" value={String(data.budget_alerts?.pending_count ?? '—')} ok={(data.budget_alerts?.pending_count ?? 0) === 0} />
+              <Stat label="Backup" value={backup?.short ?? '—'} ok={backup?.ok !== false} />
             </div>
 
             <div className="summary-strip" style={{ marginTop: 16 }}>

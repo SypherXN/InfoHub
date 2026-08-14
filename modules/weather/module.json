@@ -2,12 +2,12 @@
   "id": "weather",
   "version": "0.1.0",
   "name": "Weather",
-  "description": "Current weather and short forecast via Open-Meteo.",
+  "description": "Current weather plus a few-day forecast, AQI, UV, wind, and NWS alerts via Open-Meteo and weather.gov.",
   "ui_page_id": "weather",
-  "schema_version": 1,
+  "schema_version": 3,
   "executable": "run.py",
   "default_interval_seconds": 900,
-  "timeout_seconds": 15,
-  "max_output_bytes": 32768,
+  "timeout_seconds": 20,
+  "max_output_bytes": 65536,
   "capabilities": ["http_client"]
 }

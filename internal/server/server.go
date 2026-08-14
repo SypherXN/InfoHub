@@ -39,6 +39,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/healthz", s.handleHealthz)
 	mux.HandleFunc("GET /api/v1/readyz", s.handleReadyz)
 	mux.HandleFunc("POST /api/v1/enroll", s.handleEnroll)
+	mux.HandleFunc("POST /api/v1/enroll/request", s.handleCreateEnrollRequest)
+	mux.HandleFunc("POST /api/v1/enroll/request/poll", s.handlePollEnrollRequest)
 
 	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.requireRole(models.RoleAgent, s.handleHeartbeat))
 	mux.HandleFunc("POST /api/v1/agent/metrics", s.requireRole(models.RoleAgent, s.handleMetrics))
@@ -52,6 +54,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/hosts/{hostId}/history", s.requireAny(s.handleHistory, models.RoleKiosk, models.RoleAdmin))
 
 	mux.HandleFunc("POST /api/v1/admin/enrollment-tokens", s.requireRole(models.RoleAdmin, s.handleCreateEnrollmentToken))
+	mux.HandleFunc("GET /api/v1/admin/enroll-requests", s.requireRole(models.RoleAdmin, s.handleListEnrollRequests))
+	mux.HandleFunc("POST /api/v1/admin/enroll-requests/approve", s.requireRole(models.RoleAdmin, s.handleApproveEnrollRequest))
 	mux.HandleFunc("GET /api/v1/admin/hosts/{hostId}/modules", s.requireRole(models.RoleAdmin, s.handleAdminGetModules))
 	mux.HandleFunc("PUT /api/v1/admin/hosts/{hostId}/modules", s.requireRole(models.RoleAdmin, s.handleAdminUpdateModules))
 	mux.HandleFunc("POST /api/v1/admin/devices/{deviceId}/revoke", s.requireRole(models.RoleAdmin, s.handleRevoke))
@@ -160,6 +164,77 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.Log.Error("enroll failed", "err", err)
 		writeErr(w, http.StatusInternalServerError, "enroll failed", "internal")
+		return
+	}
+	s.notify()
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleCreateEnrollRequest(w http.ResponseWriter, r *http.Request) {
+	var req models.PairingCreateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body", "bad_request")
+		return
+	}
+	resp, err := s.Store.CreateEnrollRequest(req, 0)
+	if errors.Is(err, store.ErrTooMany) {
+		writeErr(w, http.StatusTooManyRequests, "too many pending enrollment requests", "too_many")
+		return
+	}
+	if err != nil {
+		s.Log.Error("enroll request failed", "err", err)
+		writeErr(w, http.StatusInternalServerError, "enroll request failed", "internal")
+		return
+	}
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func (s *Server) handlePollEnrollRequest(w http.ResponseWriter, r *http.Request) {
+	var req models.PairingPollRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body", "bad_request")
+		return
+	}
+	resp, err := s.Store.PollEnrollRequest(req)
+	if errors.Is(err, store.ErrUnauthorized) {
+		writeErr(w, http.StatusUnauthorized, "invalid enrollment request", "unauthorized")
+		return
+	}
+	if err != nil {
+		s.Log.Error("enroll poll failed", "err", err)
+		writeErr(w, http.StatusInternalServerError, "enroll poll failed", "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleListEnrollRequests(w http.ResponseWriter, _ *http.Request) {
+	items, err := s.Store.ListEnrollRequests()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "list failed", "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": items})
+}
+
+func (s *Server) handleApproveEnrollRequest(w http.ResponseWriter, r *http.Request) {
+	var req models.PairingApproveRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body", "bad_request")
+		return
+	}
+	resp, err := s.Store.ApproveEnrollRequest(req.Code)
+	if errors.Is(err, store.ErrUnauthorized) {
+		writeErr(w, http.StatusUnauthorized, "invalid pairing code", "unauthorized")
+		return
+	}
+	if errors.Is(err, store.ErrExpired) {
+		writeErr(w, http.StatusGone, "pairing code expired", "expired")
+		return
+	}
+	if err != nil {
+		s.Log.Error("approve enroll request failed", "err", err)
+		writeErr(w, http.StatusInternalServerError, "approve failed", "internal")
 		return
 	}
 	s.notify()

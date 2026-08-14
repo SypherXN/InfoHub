@@ -1,0 +1,12 @@
+{
+  "auth": "local",
+  "home_region": "us-sanjose-1",
+  "payg": true,
+  "caps": {
+    "a1_ocpu": 2,
+    "a1_gb": 12,
+    "e2_micro": 2,
+    "block_gb": 200,
+    "volume_backups": 5
+  }
+}

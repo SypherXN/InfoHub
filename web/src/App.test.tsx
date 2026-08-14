@@ -30,13 +30,30 @@ describe('touchscreen shell', () => {
                   'mem.used_percent': { value: 40, unit: 'percent' },
                   'disk.used_percent': { value: 55, unit: 'percent' },
                 },
+                modules: [{ id: 'homebot', enabled: true }],
+                module_data: {
+                  homebot: {
+                    schema_version: 1,
+                    data: { attention: [] },
+                    quality: 'ok',
+                    observed_at: new Date().toISOString(),
+                    stale: false,
+                  },
+                },
+              },
+              {
+                id: 'h2',
+                hostname: 'other-host',
+                os: 'linux',
+                arch: 'amd64',
+                last_seen_at: new Date().toISOString(),
+                stale: false,
+                latest: {
+                  'cpu.usage_percent': { value: 3, unit: 'percent' },
+                },
               },
             ],
-            pages: [
-              { id: 'overview', kind: 'core', title: 'Overview', ui_page_id: 'overview' },
-              { id: 'system', kind: 'core', title: 'System', ui_page_id: 'system' },
-              { id: 'settings', kind: 'core', title: 'Settings', ui_page_id: 'settings' },
-            ],
+            pages: [],
           })
         }
         return new Response('not found', { status: 404 })
@@ -48,9 +65,26 @@ describe('touchscreen shell', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1340 })
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
     render(<App />)
-    expect(await screen.findByText('demo-host')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open demo-host' })).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Next'))
+    expect(await screen.findByRole('heading', { name: 'Tailscale' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'demo-host' }))
     expect(await screen.findByRole('heading', { name: 'System' })).toBeInTheDocument()
     expect(screen.getByText('12%')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'System', selected: true })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'HomeBot' })).toBeInTheDocument()
+  })
+
+  it('opens a host from the overview tile and switches inner module tabs', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open other-host' }))
+    expect(await screen.findByRole('heading', { name: 'System' })).toBeInTheDocument()
+    expect(screen.getByText('3%')).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: 'HomeBot' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'demo-host' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'HomeBot' }))
+    expect(await screen.findByRole('heading', { name: 'HomeBot' })).toBeInTheDocument()
   })
 })

@@ -19,3 +19,23 @@ func TestHashAndEqual(t *testing.T) {
 		t.Fatal("expected mismatch")
 	}
 }
+
+func TestPairingCode(t *testing.T) {
+	code, err := auth.NewPairingCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(code) != 6 {
+		t.Fatalf("expected 6 digits, got %q", code)
+	}
+	norm, err := auth.NormalizePairingCode(code[:3] + " " + code[3:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if norm != code {
+		t.Fatalf("normalize: got %q want %q", norm, code)
+	}
+	if _, err := auth.NormalizePairingCode("12"); err == nil {
+		t.Fatal("expected invalid code")
+	}
+}

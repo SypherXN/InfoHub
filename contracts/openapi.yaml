@@ -41,6 +41,44 @@ paths:
                 $ref: "#/components/schemas/EnrollResponse"
         "401":
           description: Invalid token
+  /enroll/request:
+    post:
+      summary: Kiosk requests a 6-digit pairing code for admin approval
+      operationId: createEnrollRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairingCreateRequest"
+      responses:
+        "201":
+          description: Pairing code issued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingCreateResponse"
+        "429":
+          description: Too many pending requests
+  /enroll/request/poll:
+    post:
+      summary: Kiosk polls until the admin approves the pairing code
+      operationId: pollEnrollRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairingPollRequest"
+      responses:
+        "200":
+          description: Current pairing status; credential is returned once when approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingPollResponse"
+        "401":
+          description: Invalid request or claim token
   /agent/heartbeat:
     post:
       summary: Agent heartbeat
@@ -209,6 +247,48 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EnrollmentToken"
+  /admin/enroll-requests:
+    get:
+      summary: List pending kiosk pairing requests (codes are not included)
+      operationId: listEnrollRequests
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Pending and approved-unclaimed requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requests]
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PairingRequestSummary"
+  /admin/enroll-requests/approve:
+    post:
+      summary: Approve a kiosk pairing request by 6-digit code
+      operationId: approveEnrollRequest
+      security:
+        - AdminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PairingApproveRequest"
+      responses:
+        "200":
+          description: Approved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PairingApproveResponse"
+        "401":
+          description: Invalid pairing code
+        "410":
+          description: Pairing code expired
   /admin/hosts/{hostId}/modules:
     get:
       summary: Get module config for a host
@@ -545,3 +625,90 @@ components:
           format: date-time
         label:
           type: string
+    PairingCreateRequest:
+      type: object
+      properties:
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        agent_version:
+          type: string
+    PairingCreateResponse:
+      type: object
+      required: [request_id, claim_token, code, expires_at, poll_after_seconds]
+      properties:
+        request_id:
+          type: string
+        claim_token:
+          type: string
+        code:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+        poll_after_seconds:
+          type: integer
+    PairingPollRequest:
+      type: object
+      required: [request_id, claim_token]
+      properties:
+        request_id:
+          type: string
+        claim_token:
+          type: string
+    PairingPollResponse:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, approved, claimed, expired, denied]
+        device_id:
+          type: string
+        credential:
+          type: string
+        role:
+          type: string
+    PairingApproveRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+    PairingApproveResponse:
+      type: object
+      required: [request_id, hostname, role, device_id, status]
+      properties:
+        request_id:
+          type: string
+        hostname:
+          type: string
+        role:
+          type: string
+        device_id:
+          type: string
+        status:
+          type: string
+    PairingRequestSummary:
+      type: object
+      required: [id, hostname, status, created_at, expires_at]
+      properties:
+        id:
+          type: string
+        hostname:
+          type: string
+        os:
+          type: string
+        arch:
+          type: string
+        status:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time

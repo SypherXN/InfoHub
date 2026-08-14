@@ -1,3 +1,5 @@
+import type { BackupInfo } from './backup'
+
 export type MetricValue = {
   value: number
   unit?: string
@@ -46,6 +48,7 @@ export type Dashboard = {
   hosts: HostSummary[]
   pages: DashboardPage[]
   module_data?: Record<string, unknown>
+  backup?: BackupInfo
 }
 
 export type HistorySample = { observed_at: string; value: number }
@@ -63,6 +66,39 @@ export type HostModuleConfig = {
     schema_version: number
     description?: string
   }>
+}
+
+export type PairingCreateResponse = {
+  request_id: string
+  claim_token: string
+  code: string
+  expires_at: string
+  poll_after_seconds: number
+}
+
+export type PairingPollResponse = {
+  status: 'pending' | 'approved' | 'claimed' | 'expired' | 'denied'
+  device_id?: string
+  credential?: string
+  role?: string
+}
+
+export type PairingRequestSummary = {
+  id: string
+  hostname: string
+  os?: string
+  arch?: string
+  status: string
+  created_at: string
+  expires_at: string
+}
+
+export type PairingApproveResponse = {
+  request_id: string
+  hostname: string
+  role: string
+  device_id: string
+  status: string
 }
 
 const tokenKey = 'infohub_token'
@@ -105,7 +141,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const client = {
   dashboard: () => api<Dashboard>('/dashboard'),
   hosts: () => api<{ hosts: HostSummary[] }>('/hosts'),
-  history: (hostId: string, metric: string, hours = 168) =>
+  history: (hostId: string, metric: string, hours = 24) =>
     api<HistoryResponse>(`/hosts/${hostId}/history?metric=${encodeURIComponent(metric)}&hours=${hours}`),
   getHostModules: (hostId: string) => api<HostModuleConfig>(`/admin/hosts/${hostId}/modules`),
   updateHostModules: (hostId: string, modules: ModuleConfigEntry[]) =>
@@ -117,5 +153,21 @@ export const client = {
     api<{ token: string; role: string; expires_at: string }>('/admin/enrollment-tokens', {
       method: 'POST',
       body: JSON.stringify({ role, label, ttl_minutes: 120 }),
+    }),
+  requestKioskEnrollment: (body: { hostname: string; os: string; arch: string; agent_version: string }) =>
+    api<PairingCreateResponse>('/enroll/request', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  pollKioskEnrollment: (requestId: string, claimToken: string) =>
+    api<PairingPollResponse>('/enroll/request/poll', {
+      method: 'POST',
+      body: JSON.stringify({ request_id: requestId, claim_token: claimToken }),
+    }),
+  listEnrollRequests: () => api<{ requests: PairingRequestSummary[] }>('/admin/enroll-requests'),
+  approveEnrollRequest: (code: string) =>
+    api<PairingApproveResponse>('/admin/enroll-requests/approve', {
+      method: 'POST',
+      body: JSON.stringify({ code }),
     }),
 }

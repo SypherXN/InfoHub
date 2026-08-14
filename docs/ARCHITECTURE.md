@@ -20,6 +20,7 @@
 ## Auth model
 
 - One-use enrollment tokens mint long-lived device credentials.
+- Kiosks can instead request a 6-digit pairing code; an admin approves that code and the tablet polls for its credential.
 - Roles: `agent`, `kiosk`, `admin`.
 - Credentials are stored hashed (SHA-256) server-side.
 - Tailscale restricts network reachability; application auth still required.

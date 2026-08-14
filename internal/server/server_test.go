@@ -101,3 +101,86 @@ func TestAPIFlow(t *testing.T) {
 		t.Fatalf("expected 1 host, got %#v", dash.Hosts)
 	}
 }
+
+func TestKioskPairingAPI(t *testing.T) {
+	mig, err := store.DefaultMigrationSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir(), time.Minute, mig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.EnsureAdminToken("admin-test"); err != nil {
+		t.Fatal(err)
+	}
+	h := server.New(st, slog.New(slog.NewTextHandler(os.Stderr, nil)), "").Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/enroll/request", bytes.NewReader([]byte(
+		`{"hostname":"lenovo-tab-one","os":"android","arch":"arm64","agent_version":"pwa-0.1.0"}`,
+	)))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusCreated {
+		t.Fatalf("request: %d %s", rr.Code, rr.Body.String())
+	}
+	var created models.PairingCreateResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &created)
+	if len(created.Code) != 6 || created.ClaimToken == "" {
+		t.Fatalf("created %#v", created)
+	}
+
+	pollBody, _ := json.Marshal(models.PairingPollRequest{RequestID: created.RequestID, ClaimToken: created.ClaimToken})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/enroll/request/poll", bytes.NewReader(pollBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("poll: %d %s", rr.Code, rr.Body.String())
+	}
+	var poll models.PairingPollResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &poll)
+	if poll.Status != "pending" {
+		t.Fatalf("poll %#v", poll)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/enroll-requests", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte("lenovo-tab-one")) {
+		t.Fatalf("list: %d %s", rr.Code, rr.Body.String())
+	}
+	if bytes.Contains(rr.Body.Bytes(), []byte(created.Code)) {
+		t.Fatal("admin list leaked pairing code")
+	}
+
+	approveBody, _ := json.Marshal(models.PairingApproveRequest{Code: created.Code})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/enroll-requests/approve", bytes.NewReader(approveBody))
+	req.Header.Set("Authorization", "Bearer admin-test")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("approve: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/enroll/request/poll", bytes.NewReader(pollBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	_ = json.Unmarshal(rr.Body.Bytes(), &poll)
+	if rr.Code != http.StatusOK || poll.Credential == "" || poll.Role != models.RoleKiosk {
+		t.Fatalf("claim: %d %#v", rr.Code, poll)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/dashboard", nil)
+	req.Header.Set("Authorization", "Bearer "+poll.Credential)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("dashboard: %d %s", rr.Code, rr.Body.String())
+	}
+}

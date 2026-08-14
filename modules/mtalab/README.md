@@ -21,7 +21,7 @@ Or set `MTALAB_DATABASE_PATH` / `MTA_DATABASE_PATH` (passed through by the agent
 
 ## What it collects
 
-Strategy mode, kill switch, equity, lanes, run totals, open alerts, freshness ages, and a simple intervention heuristic — all via read-only SQLite.
+Per-lane marked equity (stocks + option lots), holdings, reserved CSP cash, total/daily return vs buy-and-hold SPY, equity curves, run totals, open alerts, freshness, and a simple intervention heuristic — all via read-only SQLite.
 
 ## Dry-run
 

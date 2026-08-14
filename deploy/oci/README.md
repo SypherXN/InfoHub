@@ -20,7 +20,7 @@ sudo systemctl enable --now infohub-api
 
 1. Install Tailscale on the OCI VM: `curl -fsSL https://tailscale.com/install.sh | sh`
 2. `sudo tailscale up --ssh`
-3. Prefer serving only on the tailnet. Bind the API to the Tailscale IP or localhost behind Caddy/ts.net.
+3. Prefer serving only on the tailnet. Bind the API to localhost (`127.0.0.1:8080`) and expose HTTPS with `tailscale serve --bg --https=8443 8080` so the tablet can install a standalone PWA (`https://<magicdns>:8443`). Keep host iptables allowing `tailscale0` TCP 8080 and 8443 only.
 4. Suggested ACL tags: `tag:infohub-api`, `tag:infohub-agent`, `tag:infohub-kiosk`, `tag:infohub-admin`.
 
 Example ACL snippet:
@@ -46,8 +46,12 @@ Do not expose port 8080 to the public internet for the MVP. Allow only Tailscale
 
 ## SQLite backup
 
+The API process snapshots `/var/lib/infohub/infohub.db` into `/var/lib/infohub/backups/infohub-YYYY-MM-DD.db` (VACUUM INTO) on start and every 24h, and keeps only the last 7 dated copies.
+
+Manual snapshot if needed:
+
 ```bash
-sqlite3 /var/lib/infohub/infohub.db ".backup '/var/lib/infohub/backups/infohub-$(date +%F).db'"
+sqlite3 /var/lib/infohub/infohub.db ".backup '/var/lib/infohub/backups/infohub-$(date -u +%F).db'"
 ```
 
 Never copy the live DB file while the service is writing without using `.backup` or `VACUUM INTO`.

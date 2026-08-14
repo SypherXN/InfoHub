@@ -1,6 +1,6 @@
 # Weather InfoHub module
 
-Uses [Open-Meteo](https://open-meteo.com/) (no API key).
+Uses [Open-Meteo](https://open-meteo.com/) (no API key) for current conditions, a few-day forecast, UV, and US AQI, plus [NWS](https://www.weather.gov/) alerts. Enable on any host; the dashboard shows it on **Overview**, not as a host tab. The Overview card pages days with arrows instead of stacking them.
 
 ```json
 {

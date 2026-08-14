@@ -1,6 +1,9 @@
 {
   "mode": "auto",
-  "download_url": "https://speed.cloudflare.com/__down?bytes=10000000",
-  "download_bytes": 10000000,
-  "timeout_seconds": 45
+  "download_url": "https://speed.cloudflare.com/__down?bytes=25000000",
+  "download_bytes": 100000000,
+  "download_streams": 4,
+  "upload_bytes": 5000000,
+  "ping_probes": 5,
+  "timeout_seconds": 90
 }

@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import type { Dashboard, HostSummary } from '../api'
 import OverviewPage from './OverviewPage'
+import TailscalePage from './TailscalePage'
 import SystemPage from './SystemPage'
 import SettingsPage from './SettingsPage'
 import FixturePage from './FixturePage'
@@ -11,8 +12,9 @@ import PlayitPage from './PlayitPage'
 import MtaLabPage from './MtaLabPage'
 import CyberPowerPage from './CyberPowerPage'
 import WeatherPage from './WeatherPage'
-import LatencyPage from './LatencyPage'
+import CommutePage from './CommutePage'
 import SpeedtestPage from './SpeedtestPage'
+import OciPage from './OciPage'
 import AmpPlayitPage from './AmpPlayitPage'
 import UnsupportedModulePage from './UnsupportedModulePage'
 
@@ -21,6 +23,7 @@ export type ModulePageProps = {
   hosts: HostSummary[]
   selectedHostId: string | null
   onSelectHost: (id: string) => void
+  onOpenHost?: (id: string) => void
   moduleId?: string
   adminMode: boolean
 }
@@ -33,6 +36,7 @@ export type PageRegistration = {
 
 const registry: Record<string, PageRegistration> = {
   overview: { uiPageId: 'overview', title: 'Overview', component: OverviewPage },
+  tailscale: { uiPageId: 'tailscale', title: 'Tailscale', component: TailscalePage },
   system: { uiPageId: 'system', title: 'System', component: SystemPage },
   settings: { uiPageId: 'settings', title: 'Settings', component: SettingsPage },
   fixture: { uiPageId: 'fixture', title: 'Fixture', component: FixturePage },
@@ -44,8 +48,9 @@ const registry: Record<string, PageRegistration> = {
   mtalab: { uiPageId: 'mtalab', title: 'MTA Lab', component: MtaLabPage },
   cyberpower: { uiPageId: 'cyberpower', title: 'CyberPower UPS', component: CyberPowerPage },
   weather: { uiPageId: 'weather', title: 'Weather', component: WeatherPage },
-  latency: { uiPageId: 'latency', title: 'Latency', component: LatencyPage },
+  commute: { uiPageId: 'commute', title: 'Commute', component: CommutePage },
   speedtest: { uiPageId: 'speedtest', title: 'Speedtest', component: SpeedtestPage },
+  oci: { uiPageId: 'oci', title: 'OCI', component: OciPage },
 }
 
 export function resolvePage(uiPageId: string | undefined): PageRegistration {

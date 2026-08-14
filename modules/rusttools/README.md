@@ -20,9 +20,9 @@ Or set `RUSTTOOLS_DATABASE_PATH` / `DATABASE_URL` (`file:./data/rusttools.db`). 
 
 ## What it collects
 
-Active server, FCM configured flag, user/entity/automation counts, recent team connection log, optional persisted world-event JSON.
+Active server, FCM credentials (name, registered, 90-day expiry), recent smart alarm triggers, team join/leave/death log, persisted world-event last-seen times, and device counts.
 
-Live Rust+ websocket state (connected team, in-game time, deep sea) is **not** stored in SQLite, so those fields stay empty unless later persisted by RustTools.
+Live Rust+ websocket state (connected team roster, in-game time, deep sea, currently-on-map cargo) is **not** stored in SQLite. Alarm `lastTriggeredAt` and team logs are durable and do show up here.
 
 ## Dry-run
 

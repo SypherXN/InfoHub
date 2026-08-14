@@ -82,6 +82,12 @@ describe('CyberPowerPage', () => {
                 text: 'Communication with the UPS has been lost',
                 tone: 'error',
               },
+              {
+                id: 0,
+                at: '2026-08-12 08:00:00',
+                text: 'Utility power failed, transfer to backup mode',
+                tone: 'error',
+              },
             ],
             series: {
               battery_percent: [
@@ -116,13 +122,16 @@ describe('CyberPowerPage', () => {
     expect(screen.getByText('Power outage')).toBeInTheDocument()
     expect(screen.getAllByText('Never').length).toBeGreaterThan(0)
     expect(screen.getByText('Event Logs')).toBeInTheDocument()
-    expect(screen.getByText('Communication with the UPS has been lost')).toBeInTheDocument()
+    expect(screen.queryByText('Communication with the UPS has been lost')).not.toBeInTheDocument()
+    expect(screen.getByText('Utility power failed, transfer to backup mode')).toBeInTheDocument()
     expect(screen.getByText('Battery % (24h)')).toBeInTheDocument()
     expect(screen.getByText('Output V (24h)')).toBeInTheDocument()
     expect(screen.getByText('Load % (7d)')).toBeInTheDocument()
     const charts = screen.getByText('Battery % (24h)')
     const hardware = screen.getByText('Hardware Information')
     expect(charts.compareDocumentPosition(hardware) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(charts.closest('[data-chart-sync]')?.getAttribute('data-chart-sync')).toMatch(/^ups-/)
+    expect(hardware.closest('[data-chart-sync]')).toBeNull()
     expect(screen.queryByText(/BHPPY/)).not.toBeInTheDocument()
   })
 })

@@ -12,5 +12,10 @@ web/dist/
 .env
 /tmp/
 modules/**/config.json
+modules/**/*.pem
+modules/**/.venv/
+modules/**/state.json
+modules/speedtest/speedtest
+modules/speedtest/speedtest.exe
 __pycache__/
 *.pyc

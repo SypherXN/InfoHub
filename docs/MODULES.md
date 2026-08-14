@@ -28,7 +28,7 @@ The agent runs the executable with:
 - JSON on stdin: `{ "host_id": "...", "settings": {..} }`
 - JSON on stdout: `{ "quality": "ok|degraded|error", "data": {..}, "error": "..." }`
 - Hard timeout and max output size from the manifest
-- Restricted environment (`PATH`, `HOME`, `INFOHUB_MODULE_ID`) plus passthrough of project env prefixes (`RUSTTOOLS_*`, `HOMEBOT_*`, `MTA_*`, `MTALAB_*`, `AMP_*`, `PLAYIT_*`, `DATABASE_URL`, `INFOHUB_MODULE_*`)
+- Restricted environment (`PATH`, `HOME`, `INFOHUB_MODULE_ID`) plus passthrough of project env prefixes (`RUSTTOOLS_*`, `HOMEBOT_*`, `MTA_*`, `MTALAB_*`, `AMP_*`, `PLAYIT_*`, `WEATHER_*`, `COMMUTE_*`, `OCI_*`, `CYBERPOWER_*`, `UPS_*`, `DATABASE_URL`, `INFOHUB_MODULE_*`)
 
 **Preferred pattern for co-located apps:** read local durable state (usually SQLite) on that VM — **do not** call the app’s HTTP API or require its API keys. The InfoHub agent is what authenticates and pushes the snapshot to the central InfoHub API.
 
@@ -50,7 +50,7 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### RustTools
 
-`modules/rusttools` — reads local `rusttools.db` (server, FCM config, inventory). Live Rust+ websocket fields are not in SQLite.
+`modules/rusttools` — reads local `rusttools.db` (FCM expiry, smart alarms, team events, world-event last seen). Live Rust+ websocket fields are not in SQLite.
 
 - UI: `web/src/module-pages/RustToolsPage.tsx` (`ui_page_id: rusttools`)
 - Setup: see [`modules/rusttools/README.md`](../modules/rusttools/README.md)
@@ -65,10 +65,10 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### AMP
 
-`modules/amp` — collector for [CubeCoders AMP](https://cubecoders.com/AMP) game server hosting (HTTP; no local status DB).
+`modules/amp` — collector for [CubeCoders AMP](https://cubecoders.com/AMP) game server hosting.
 
-- Auth: `POST /API/Core/Login` with a dedicated monitoring user (no API keys in AMP)
-- ADS controller: `ADSModule/GetInstances`; standalone: `Core/GetStatus`
+- Preferred: `POST /API/Core/Login` with a dedicated monitoring user (no API keys in AMP), then ADS `GetInstances` or standalone `GetStatus`
+- On the AMP host without a monitor user: local `instances.json` plus a TCP probe of each instance management port (no player/CPU metrics)
 - UI: `web/src/module-pages/AmpPage.tsx` (`ui_page_id: amp`)
 - Setup: see [`modules/amp/README.md`](../modules/amp/README.md)
 
@@ -84,7 +84,7 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### MTA Lab
 
-`modules/mtalab` — reads local `mta_lab.db` (strategy, lanes, equity, alerts, freshness).
+`modules/mtalab` — reads local `mta_lab.db` (strategy, per-lane equity/holdings including paper options, total/daily return vs SPY, equity curves, alerts, freshness).
 
 - UI: `web/src/module-pages/MtaLabPage.tsx` (`ui_page_id: mtalab`)
 - Setup: see [`modules/mtalab/README.md`](../modules/mtalab/README.md)
@@ -102,23 +102,34 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### Weather
 
-`modules/weather` — Open-Meteo current + 5-day forecast (no API key). Set lat/lon in config.
+`modules/weather` — Open-Meteo current conditions (high/low, wind, UV, AQI) plus NWS alerts. Set lat/lon in config.
 
-- UI: `web/src/module-pages/WeatherPage.tsx`
+- UI: Overview (`web/src/module-pages/OverviewPage.tsx`); the collector can run on any agent
 - Setup: see [`modules/weather/README.md`](../modules/weather/README.md)
+
+### Commute
+
+`modules/commute` — drive time Home ↔ Work. OSRM typical routing by default; optional Google Distance Matrix for live traffic.
+
+- UI: Overview (`web/src/module-pages/CommutePage.tsx`)
+- Setup: see [`modules/commute/README.md`](../modules/commute/README.md)
+
+### OCI Free Tier
+
+`modules/oci` — local IMDS snapshot per OCI VM (shape, OCPU/RAM, disk, idle-reclaim approximation). Enable on each OCI host; the core **OCI** tab merges them. Does not call Oracle billing APIs.
+
+- UI: core tab (`web/src/module-pages/OciPage.tsx`)
+- Setup: see [`modules/oci/README.md`](../modules/oci/README.md)
 
 ### Latency
 
-`modules/latency` — TCP/HTTP probe timings to configured targets.
-
-- UI: `web/src/module-pages/LatencyPage.tsx`
-- Setup: see [`modules/latency/README.md`](../modules/latency/README.md)
+WAN TCP/HTTP probes are collected by the **agent** and shown on **System → Network**. Defaults: `1.1.1.1:443`, `8.8.8.8:53`, Cloudflare HTTP.
 
 ### Speedtest
 
-`modules/speedtest` — Ookla CLI if present, else Cloudflare download throughput (default hourly).
+`modules/speedtest` — official Ookla CLI if present (Debian's Python `speedtest-cli` is ignored), else Cloudflare ping + download + modest upload (default hourly).
 
-- UI: `web/src/module-pages/SpeedtestPage.tsx`
+- UI: System tab (`web/src/module-pages/SystemPage.tsx`) — latest sample + 7-day charts; no separate inner tab
 - Setup: see [`modules/speedtest/README.md`](../modules/speedtest/README.md)
 
 ### AMP + playit correlation

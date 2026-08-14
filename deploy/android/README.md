@@ -6,17 +6,21 @@ Target device: Lenovo Tab One (8.7" / 1340×800 / Android 14).
 
 1. Install Tailscale from Play Store / sideload.
 2. Join the same tailnet as the InfoHub API VM.
-3. Confirm you can open `http://<api-tailscale-name>:8080/` (or HTTPS if terminated).
+3. Open the HTTPS InfoHub URL (Tailscale Serve), e.g. `https://<api-tailscale-name>:8443/`. Chrome will not install a real standalone app over plain HTTP.
 
 ## Default: Chrome PWA + tap to wake
 
-1. Open Chrome → InfoHub URL → **Install app** / Add to Home screen.
-2. Open the installed app and enroll a **kiosk** credential in Settings.
-3. In **Settings → Tablet display**, leave **Tap to wake (default)**.
-4. Set idle minutes (default 5). The PWA blacks out; tap anywhere to wake.
-5. On Android: use a generous screen timeout (or stay awake while charging) so the OS does not lock before InfoHub’s screensaver.
-6. Enable **charging protection** / optimized charging while wall-mounted.
-7. Keep Wi‑Fi unrestricted so Tailscale + the PWA stay connected.
+A normal Chrome **tab** always shows the tab strip. InfoHub has to be **installed** and launched from the home-screen icon.
+
+1. Open Chrome on the **HTTPS** URL (`https://<api-tailscale-name>:8443/`). HTTP `:8080` will not offer a real app install.
+2. Chrome menu (⋮) → **Install and create shortcut** → choose **Install** (not Create shortcut).
+3. Close every Chrome tab. Open **InfoHub** from the home-screen icon (no tab bar).
+4. Enroll the tablet: tap **Request enrollment**, then approve the 6-digit code from Settings on an admin device. Keep the admin token off the tablet.
+5. In **Settings → Tablet display**, leave **Tap to wake (default)**.
+6. Set idle minutes (default 5). The PWA blacks out; tap anywhere to wake.
+7. On Android: use a generous screen timeout (or stay awake while charging) so the OS does not lock before InfoHub’s screensaver.
+8. Enable **charging protection** / optimized charging while wall-mounted.
+9. Keep Wi‑Fi unrestricted so Tailscale + the PWA stay connected.
 
 ## Optional: Fully Kiosk Browser
 

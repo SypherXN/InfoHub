@@ -1,12 +1,12 @@
 {
   "id": "rusttools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "RustTools",
-  "description": "Reads RustTools SQLite on the local host and reports server/inventory status to InfoHub.",
+  "description": "Reads RustTools SQLite and reports FCM, smart alarms, team activity, and world events.",
   "ui_page_id": "rusttools",
   "schema_version": 1,
   "executable": "run.py",
-  "default_interval_seconds": 300,
+  "default_interval_seconds": 60,
   "timeout_seconds": 20,
   "max_output_bytes": 65536,
   "capabilities": ["sqlite_reader"]

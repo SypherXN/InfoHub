@@ -260,9 +260,10 @@ class PowerPanelCollect(unittest.TestCase):
         self.assertEqual(problems["invert"]["times"], "1")
         self.assertEqual(problems["under_voltage"]["times"], "Never")
         events = out["data"]["events"]
-        self.assertEqual(events[0]["text"], "Communication with the UPS has been lost")
-        self.assertEqual(events[0]["at"], "2026-08-14 12:47:08")
-        self.assertEqual(events[0]["tone"], "error")
+        self.assertEqual(events[0]["text"], "AVR Boost started")
+        self.assertEqual(events[0]["at"], "2026-08-13 09:00:00")
+        self.assertEqual(events[1]["text"], "Utility power failed, transfer to backup mode")
+        self.assertFalse(any("communication" in (e["text"] or "").lower() for e in events))
         blob = json.dumps(out)
         self.assertNotIn("BHPPYSECRET", blob)
 
@@ -276,6 +277,8 @@ class PowerPanelCollect(unittest.TestCase):
         self.assertGreaterEqual(len(series["battery_percent"]), 2)
         self.assertEqual(series["battery_percent"][-1]["v"], 100.0)
         self.assertEqual(series["output_voltage"][-1]["v"], 121.0)
+        self.assertIsInstance(series["battery_percent"][-1]["ts"], int)
+        self.assertEqual(series["battery_percent"][-1]["ts"], series["output_voltage"][-1]["ts"])
 
 
 class SourceDispatch(unittest.TestCase):

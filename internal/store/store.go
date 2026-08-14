@@ -20,9 +20,28 @@ import (
 var ErrNotFound = errors.New("not found")
 var ErrUnauthorized = errors.New("unauthorized")
 var ErrConflict = errors.New("conflict")
+var ErrExpired = errors.New("expired")
+var ErrTooMany = errors.New("too many")
+
+const (
+	pairingTTL            = 10 * time.Minute
+	maxPendingPairing     = 25
+	pairingCodeAttempts   = 20
+	pairingPollIntervalS  = 2
+	defaultModuleInterval = 5 * time.Minute
+)
+
+func moduleStaleAfter(hostStale time.Duration, intervalSec int) time.Duration {
+	interval := time.Duration(intervalSec) * time.Second
+	if interval <= 0 {
+		interval = defaultModuleInterval
+	}
+	return interval + hostStale
+}
 
 type Store struct {
 	db         *sql.DB
+	dataDir    string
 	staleAfter time.Duration
 }
 
@@ -51,7 +70,7 @@ func Open(dataDir string, staleAfter time.Duration, migrationSQL string) (*Store
 		_ = db.Close()
 		return nil, err
 	}
-	s := &Store{db: db, staleAfter: staleAfter}
+	s := &Store{db: db, dataDir: dataDir, staleAfter: staleAfter}
 	if err := s.migrate(migrationSQL); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -159,13 +178,7 @@ func (s *Store) Enroll(req models.EnrollRequest) (models.EnrollResponse, error) 
 		return models.EnrollResponse{}, ErrUnauthorized
 	}
 
-	cred, err := auth.NewToken(string(role))
-	if err != nil {
-		return models.EnrollResponse{}, err
-	}
-	deviceID := uuid.NewString()
 	now := time.Now().UTC().Format(time.RFC3339)
-	hostID := ""
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -173,22 +186,7 @@ func (s *Store) Enroll(req models.EnrollRequest) (models.EnrollResponse, error) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if req.Role == models.RoleAgent {
-		hostID = uuid.NewString()
-		_, err = tx.Exec(`INSERT INTO hosts(id, hostname, os, arch, agent_version, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)`,
-			hostID, req.Hostname, req.OS, req.Arch, req.AgentVersion, now, now)
-		if err != nil {
-			return models.EnrollResponse{}, err
-		}
-		_, err = tx.Exec(`INSERT INTO host_config_revision(host_id, revision, updated_at) VALUES (?,1,?)`, hostID, now)
-		if err != nil {
-			return models.EnrollResponse{}, err
-		}
-	}
-
-	_, err = tx.Exec(`INSERT INTO devices(id, host_id, role, credential_hash, hostname, os, arch, agent_version, created_at, last_seen_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		deviceID, nullIfEmpty(hostID), role, auth.HashToken(cred), req.Hostname, req.OS, req.Arch, req.AgentVersion, now, now)
+	deviceID, hostID, cred, err := s.mintDevice(tx, role, req.Hostname, req.OS, req.Arch, req.AgentVersion, now)
 	if err != nil {
 		return models.EnrollResponse{}, err
 	}
@@ -200,6 +198,33 @@ func (s *Store) Enroll(req models.EnrollRequest) (models.EnrollResponse, error) 
 		return models.EnrollResponse{}, err
 	}
 	return models.EnrollResponse{DeviceID: deviceID, HostID: hostID, Credential: cred, Role: role}, nil
+}
+
+func (s *Store) mintDevice(tx *sql.Tx, role models.Role, hostname, os, arch, agentVersion, now string) (deviceID, hostID, cred string, err error) {
+	cred, err = auth.NewToken(string(role))
+	if err != nil {
+		return "", "", "", err
+	}
+	deviceID = uuid.NewString()
+	if role == models.RoleAgent {
+		hostID = uuid.NewString()
+		_, err = tx.Exec(`INSERT INTO hosts(id, hostname, os, arch, agent_version, created_at, last_seen_at) VALUES (?,?,?,?,?,?,?)`,
+			hostID, hostname, os, arch, agentVersion, now, now)
+		if err != nil {
+			return "", "", "", err
+		}
+		_, err = tx.Exec(`INSERT INTO host_config_revision(host_id, revision, updated_at) VALUES (?,1,?)`, hostID, now)
+		if err != nil {
+			return "", "", "", err
+		}
+	}
+	_, err = tx.Exec(`INSERT INTO devices(id, host_id, role, credential_hash, hostname, os, arch, agent_version, created_at, last_seen_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		deviceID, nullIfEmpty(hostID), role, auth.HashToken(cred), hostname, os, arch, agentVersion, now, now)
+	if err != nil {
+		return "", "", "", err
+	}
+	return deviceID, hostID, cred, nil
 }
 
 func (s *Store) TouchDevice(deviceID, hostID, agentVersion string) error {
@@ -262,6 +287,16 @@ func (s *Store) IngestMetrics(hostID string, batch models.MetricBatch) error {
 		}
 	}
 	if batch.State != nil {
+		var prevJSON string
+		err = tx.QueryRow(`SELECT state_json FROM host_state WHERE host_id=?`, hostID).Scan(&prevJSON)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var prev map[string]any
+		if prevJSON != "" {
+			_ = json.Unmarshal([]byte(prevJSON), &prev)
+		}
+		applyNetworkIPChanges(batch.State, prev, now)
 		stateJSON, _ := json.Marshal(batch.State)
 		_, err = tx.Exec(`INSERT INTO host_state(host_id, state_json, observed_at) VALUES (?,?,?)
 			ON CONFLICT(host_id) DO UPDATE SET state_json=excluded.state_json, observed_at=excluded.observed_at`,
@@ -322,7 +357,7 @@ func (s *Store) GetHostModuleConfig(hostID string) (models.HostModuleConfig, err
 		return models.HostModuleConfig{}, err
 	}
 	defer rows.Close()
-	var modules []models.ModuleConfigEntry
+	modules := []models.ModuleConfigEntry{}
 	for rows.Next() {
 		var e models.ModuleConfigEntry
 		var enabled int
@@ -518,6 +553,7 @@ func (s *Store) BuildDashboard(ctx context.Context) (models.Dashboard, error) {
 		GeneratedAt: time.Now().UTC(),
 		Hosts:       hosts,
 		Pages:       pages,
+		Backup:      s.BackupStatus(time.Now().UTC()),
 	}, nil
 }
 
@@ -594,7 +630,28 @@ func (s *Store) latestMap(hostID string) (map[string]any, error) {
 	return out, nil
 }
 
+func (s *Store) moduleIntervals(hostID string) map[string]int {
+	out := map[string]int{}
+	rows, err := s.db.Query(`SELECT module_id, interval_seconds FROM host_module_config WHERE host_id=?`, hostID)
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var interval sql.NullInt64
+		if err := rows.Scan(&id, &interval); err != nil {
+			return out
+		}
+		if interval.Valid && interval.Int64 > 0 {
+			out[id] = int(interval.Int64)
+		}
+	}
+	return out
+}
+
 func (s *Store) moduleDataMap(hostID string) (map[string]models.ModuleDataView, error) {
+	intervals := s.moduleIntervals(hostID)
 	rows, err := s.db.Query(`SELECT module_id, schema_version, data_json, quality, COALESCE(error,''), observed_at FROM module_data WHERE host_id=?`, hostID)
 	if err != nil {
 		return nil, err
@@ -617,7 +674,7 @@ func (s *Store) moduleDataMap(hostID string) (map[string]models.ModuleDataView, 
 			Quality:       quality,
 			Error:         errText,
 			ObservedAt:    t,
-			Stale:         now.Sub(t) > s.staleAfter,
+			Stale:         now.Sub(t) > moduleStaleAfter(s.staleAfter, intervals[id]),
 		}
 	}
 	return out, nil

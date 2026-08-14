@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -111,14 +112,14 @@ func Run(ctx context.Context, d Discovered, input RunInput, timeout time.Duratio
 		return models.ModuleOutput{}, err
 	}
 
-	cmd := exec.CommandContext(runCtx, d.ExecPath)
+	cmd := commandFor(runCtx, d)
 	cmd.Dir = d.Dir
 	cmd.Stdin = bytes.NewReader(inBytes)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.Env = append([]string{
-		"PATH=/usr/bin:/bin:/usr/local/bin",
+		"PATH=" + modulePath(),
 		"HOME=" + d.Dir,
 		"INFOHUB_MODULE_ID=" + d.Manifest.ID,
 	}, passthroughEnv()...)
@@ -148,6 +149,57 @@ func Run(ctx context.Context, d Discovered, input RunInput, timeout time.Duratio
 	return out, nil
 }
 
+func commandFor(ctx context.Context, d Discovered) *exec.Cmd {
+	if strings.EqualFold(filepath.Ext(d.ExecPath), ".py") {
+		if py := findPython(); py != "" {
+			return exec.CommandContext(ctx, py, "-u", d.ExecPath)
+		}
+	}
+	return exec.CommandContext(ctx, d.ExecPath)
+}
+
+func findPython() string {
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "python3"}
+	}
+	for _, name := range names {
+		if p, err := exec.LookPath(name); err == nil {
+			return p
+		}
+	}
+	if runtime.GOOS == "windows" {
+		for _, p := range []string{
+			`C:\Python314\python.exe`,
+			`C:\Python313\python.exe`,
+			`C:\Python312\python.exe`,
+			`C:\Program Files\Python313\python.exe`,
+			`C:\Program Files\Python312\python.exe`,
+		} {
+			if _, err := os.Stat(p); err == nil {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func modulePath() string {
+	if runtime.GOOS == "windows" {
+		path := os.Getenv("PATH")
+		extras := []string{`C:\Windows\System32`, `C:\Windows`, `C:\Python314`, `C:\Python313`, `C:\Program Files\Python313`}
+		for _, extra := range extras {
+			if path == "" {
+				path = extra
+			} else if !strings.Contains(strings.ToLower(path), strings.ToLower(extra)) {
+				path += ";" + extra
+			}
+		}
+		return path
+	}
+	return "/usr/bin:/bin:/usr/local/bin"
+}
+
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -170,9 +222,13 @@ func passthroughEnv() []string {
 			strings.HasPrefix(kv, "CYBERPOWER_"),
 			strings.HasPrefix(kv, "UPS_"),
 			strings.HasPrefix(kv, "WEATHER_"),
+			strings.HasPrefix(kv, "COMMUTE_"),
+			strings.HasPrefix(kv, "OCI_"),
+			strings.HasPrefix(kv, "GOOGLE_MAPS_API_KEY="),
 			strings.HasPrefix(kv, "LATENCY_"),
 			strings.HasPrefix(kv, "SPEEDTEST_"),
 			strings.HasPrefix(kv, "DATABASE_URL="),
+			strings.HasPrefix(kv, "INFOHUB_AGENT_"),
 			strings.HasPrefix(kv, "INFOHUB_MODULE_"):
 			out = append(out, kv)
 		}

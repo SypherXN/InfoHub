@@ -1,4 +1,7 @@
 {
   "database_path": "",
-  "stale_buy_days": 14
+  "stale_buy_days": 14,
+  "backup_dir": "/opt/homebot/backups",
+  "backup_max_age_hours": 192,
+  "gdrive_backup_unit": "homebot-backup-with-gdrive.service"
 }

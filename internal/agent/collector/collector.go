@@ -22,6 +22,11 @@ type Snapshot struct {
 	State   map[string]any
 }
 
+type tempReading struct {
+	Key     string
+	Celsius float64
+}
+
 func Collect(now time.Time) (Snapshot, error) {
 	var metrics []models.MetricPoint
 	state := map[string]any{
@@ -29,9 +34,34 @@ func Collect(now time.Time) (Snapshot, error) {
 		"goarch": runtime.GOARCH,
 	}
 
-	if percents, err := cpu.Percent(0, false); err == nil && len(percents) > 0 {
+	probe := startCPUUtility()
+	percents, cpuErr := cpu.Percent(time.Second, false)
+	utility, utilOK := probe.finish()
+	hwCPU, hwOK := extraCPUUsage()
+	hwTime, hwTimeOK := extraCPUTime()
+	if cpuErr == nil && len(percents) > 0 {
+		busy := percents[0]
+		value := busy
+		source := "processor_time"
+		if utilOK {
+			state["cpu_busy_percent"] = busy
+			value = utility
+			source = "processor_utility"
+		}
+		if hwTimeOK {
+			state["cpu_hwinfo_usage_percent"] = hwTime
+		}
+		if hwOK {
+			state["cpu_busy_percent"] = busy
+			if utilOK {
+				state["cpu_pdh_percent"] = utility
+			}
+			value = hwCPU
+			source = "hwinfo"
+		}
+		state["cpu_source"] = source
 		metrics = append(metrics, models.MetricPoint{
-			Name: "cpu.usage_percent", Value: percents[0], Unit: "percent", ObservedAt: now,
+			Name: "cpu.usage_percent", Value: value, Unit: "percent", ObservedAt: now,
 		})
 	}
 	if counts, err := cpu.Counts(true); err == nil {
@@ -111,7 +141,9 @@ func Collect(now time.Time) (Snapshot, error) {
 	}
 
 	metrics = append(metrics, collectTemperatures(now, state)...)
+	metrics = append(metrics, collectGPUUsage(now, state)...)
 	metrics = append(metrics, collectNetwork(now, state)...)
+	metrics = append(metrics, collectServices(now, state)...)
 
 	if len(metrics) == 0 {
 		return Snapshot{}, fmt.Errorf("no metrics collected")
@@ -120,41 +152,52 @@ func Collect(now time.Time) (Snapshot, error) {
 }
 
 func collectTemperatures(now time.Time, state map[string]any) []models.MetricPoint {
-	temps, err := sensors.SensorsTemperatures()
-	if err != nil || len(temps) == 0 {
-		return nil
+	var readings []tempReading
+	// gopsutil returns a Warnings error when any hwmon file is unreadable
+	// (iwlwifi often is). Successful sensors are still in the slice — do not
+	// drop coretemp because one wireless chip returned ENODATA.
+	temps, _ := sensors.SensorsTemperatures()
+	for _, t := range temps {
+		readings = append(readings, tempReading{Key: t.SensorKey, Celsius: t.Temperature})
 	}
+	readings = append(readings, extraHardware().temps...)
 
 	var (
 		out     []models.MetricPoint
 		entries []map[string]any
 		maxC    = math.NaN()
 		cpuC    = math.NaN()
+		gpuC    = math.NaN()
 		cpuKey  string
+		gpuKey  string
 		maxKey  string
 	)
 
-	for _, t := range temps {
-		if !validCelsius(t.Temperature) {
+	seen := map[string]struct{}{}
+	for _, t := range readings {
+		if _, dup := seen[t.Key]; dup {
 			continue
 		}
+		if !validCelsius(t.Celsius) {
+			continue
+		}
+		seen[t.Key] = struct{}{}
 		entries = append(entries, map[string]any{
-			"key":      t.SensorKey,
-			"celsius":  t.Temperature,
-			"high":     t.High,
-			"critical": t.Critical,
+			"key":     t.Key,
+			"celsius": t.Celsius,
 		})
 
-		if math.IsNaN(maxC) || t.Temperature > maxC {
-			maxC = t.Temperature
-			maxKey = t.SensorKey
+		if !isJunkTempKey(t.Key) && (math.IsNaN(maxC) || t.Celsius > maxC) {
+			maxC = t.Celsius
+			maxKey = t.Key
 		}
-		if isCPUTempKey(t.SensorKey) {
-			// Prefer package/SOC sensors over individual cores when multiple match.
-			if math.IsNaN(cpuC) || preferCPUKey(t.SensorKey, cpuKey) {
-				cpuC = t.Temperature
-				cpuKey = t.SensorKey
-			}
+		if preferCPUKey(t.Key, cpuKey) {
+			cpuC = t.Celsius
+			cpuKey = t.Key
+		}
+		if preferGPUKey(t.Key, gpuKey) {
+			gpuC = t.Celsius
+			gpuKey = t.Key
 		}
 	}
 
@@ -167,6 +210,9 @@ func collectTemperatures(now time.Time, state map[string]any) []models.MetricPoi
 	}
 	if cpuKey != "" {
 		state["temp_cpu_sensor"] = cpuKey
+	}
+	if gpuKey != "" {
+		state["temp_gpu_sensor"] = gpuKey
 	}
 
 	if !math.IsNaN(maxC) {
@@ -181,6 +227,12 @@ func collectTemperatures(now time.Time, state map[string]any) []models.MetricPoi
 			Labels: map[string]string{"sensor": cpuKey},
 		})
 	}
+	if !math.IsNaN(gpuC) {
+		out = append(out, models.MetricPoint{
+			Name: "temp.gpu_celsius", Value: gpuC, Unit: "celsius", ObservedAt: now,
+			Labels: map[string]string{"sensor": gpuKey},
+		})
+	}
 	return out
 }
 
@@ -192,37 +244,45 @@ func validCelsius(v float64) bool {
 	return v > -40 && v < 150
 }
 
-func isCPUTempKey(key string) bool {
-	k := strings.ToLower(key)
-	for _, needle := range []string{
-		"coretemp", "k10temp", "cpu", "package", "soc", "zenpower", "cpu_thermal", "x86_pkg",
-	} {
-		if strings.Contains(k, needle) {
-			return true
-		}
+func hwinfoCPUScore(label, unit string) int {
+	u := strings.ToLower(unit)
+	if !strings.Contains(u, "%") {
+		return 0
 	}
-	return false
+	l := strings.ToLower(strings.TrimSpace(label))
+	if strings.Contains(l, "core") || strings.Contains(l, "thread") || strings.Contains(l, "ccd") || strings.Contains(l, "power") || strings.Contains(l, "clock") || strings.Contains(l, "limit") {
+		return 0
+	}
+	// Task Manager's overall CPU number is Processor Utility (frequency-scaled),
+	// not classic % Processor Time. HWiNFO exposes both; only Utility should
+	// win the headline. "Total CPU Usage" is the lower time-based figure.
+	switch {
+	case l == "total cpu utility" || l == "cpu total utility" || l == "total cpu utilization":
+		return 3
+	case strings.Contains(l, "total") && strings.Contains(l, "cpu") && strings.Contains(l, "util"):
+		return 2
+	default:
+		return 0
+	}
 }
 
-func preferCPUKey(candidate, current string) bool {
-	if current == "" {
-		return true
+func hwinfoCPUTimeScore(label, unit string) int {
+	u := strings.ToLower(unit)
+	if !strings.Contains(u, "%") {
+		return 0
 	}
-	c := strings.ToLower(candidate)
-	cur := strings.ToLower(current)
-	score := func(s string) int {
-		switch {
-		case strings.Contains(s, "package"), strings.Contains(s, "soc"), strings.Contains(s, "pkg"):
-			return 3
-		case strings.Contains(s, "coretemp"), strings.Contains(s, "k10temp"):
-			return 2
-		case strings.Contains(s, "cpu"):
-			return 1
-		default:
-			return 0
-		}
+	l := strings.ToLower(strings.TrimSpace(label))
+	if strings.Contains(l, "core") || strings.Contains(l, "thread") || strings.Contains(l, "ccd") || strings.Contains(l, "util") || strings.Contains(l, "limit") {
+		return 0
 	}
-	return score(c) > score(cur)
+	switch {
+	case l == "total cpu usage" || l == "cpu total usage":
+		return 2
+	case strings.Contains(l, "total") && strings.Contains(l, "cpu") && strings.Contains(l, "usage"):
+		return 1
+	default:
+		return 0
+	}
 }
 
 func rootMount() string {

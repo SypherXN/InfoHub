@@ -24,7 +24,6 @@ EVENT_ON_BATTERY = {0, 6, 8, 56}
 EVENT_AVR_BOOST = {2}
 EVENT_AVR_BUCK = {3}
 EVENT_COMM_LOST = {80, 82, 84, 85, 86}
-# PowerPanel "Power Problem Summary" buckets (EventEnum.number).
 PROBLEM_GROUPS = {
     "power_outage": {0},
     "under_voltage": {8},
@@ -36,6 +35,7 @@ PROBLEM_GROUPS = {
 }
 PROBLEM_PERIOD_DAYS = 7
 EVENT_LIMIT = 15
+EVENT_SCAN_LIMIT = 80
 SERIES_POINTS = 72
 SERIES_HOURS = 24
 # Observed on utility: PowSour is 0 for every DeviceLog row.
@@ -211,6 +211,12 @@ def collect_problems(conn: sqlite3.Connection, *, now: datetime, days: int = PRO
     return out
 
 
+def is_noisy_ups_event(event_id: int | None, text: str) -> bool:
+    if event_id is not None and event_id in EVENT_COMM_LOST:
+        return True
+    return "communication with the ups" in (text or "").lower()
+
+
 def collect_events(conn: sqlite3.Connection, *, limit: int = EVENT_LIMIT) -> list[dict[str, Any]]:
     if not table_exists(conn, "EventLog"):
         return []
@@ -232,7 +238,7 @@ def collect_events(conn: sqlite3.Connection, *, limit: int = EVENT_LIMIT) -> lis
         ORDER BY {order_sql}
         LIMIT ?
     """
-    rows = conn.execute(sql, (limit,)).fetchall()
+    rows = conn.execute(sql, (max(limit, EVENT_SCAN_LIMIT),)).fetchall()
     events: list[dict[str, Any]] = []
     for row in rows:
         eid = as_int(row[0])
@@ -240,6 +246,8 @@ def collect_events(conn: sqlite3.Connection, *, limit: int = EVENT_LIMIT) -> lis
         status_code = as_int(row[4])
         if not desc:
             desc = f"Event {eid}" if eid is not None else "UPS event"
+        if is_noisy_ups_event(eid, desc):
+            continue
         tone = "info"
         if status_code is not None and status_code >= 2:
             tone = "error"
@@ -254,6 +262,8 @@ def collect_events(conn: sqlite3.Connection, *, limit: int = EVENT_LIMIT) -> lis
                 "tone": tone,
             }
         )
+        if len(events) >= limit:
+            break
     return events
 
 
@@ -285,7 +295,10 @@ def collect_series(conn: sqlite3.Connection, *, now: datetime, hours: int = SERI
                 continue
             stamp = parse_local_time(row[0])
             stamp_label = stamp.strftime("%m-%d %H:%M") if stamp else str(row[0])[:16]
-            series.append({"t": stamp_label, "v": round(float(row[1]), 2)})
+            point: dict[str, Any] = {"t": stamp_label, "v": round(float(row[1]), 2)}
+            if stamp is not None:
+                point["ts"] = int(stamp.timestamp() * 1000)
+            series.append(point)
         out[key] = series[-points:]
     return out
 

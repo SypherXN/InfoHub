@@ -1,6 +1,6 @@
 {
   "id": "playit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "name": "playit.gg",
   "description": "Collects playit.gg tunnel and agent status via the official API using an agent secret key.",
   "ui_page_id": "playit",

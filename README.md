@@ -27,7 +27,7 @@ go run ./cmd/infohub-agent
 cd web && npm install && npm run dev
 ```
 
-Open the Vite URL, swipe to **Settings**, set role `admin` and token `dev-admin-token` (or enroll a kiosk token for read-only use).
+Open the Vite URL. On the tablet, tap **Request enrollment** and approve the 6-digit code from Settings with `dev-admin-token`. You can still paste a kiosk enrollment token in Settings if needed.
 
 ## Repository layout
 
@@ -65,8 +65,9 @@ make release
 | playit.gg | `modules/playit` | playit.gg tunnel/agent status (HTTP) |
 | MTA Lab | `modules/mtalab` | Reads local `mta_lab.db` |
 | CyberPower UPS | `modules/cyberpower` | USB HID + PowerPanel on the PC with the UPS cable |
-| Weather | `modules/weather` | Open-Meteo forecast |
-| Latency | `modules/latency` | TCP/HTTP probe times |
+| Weather | `modules/weather` | Today's conditions, AQI, UV, NWS alerts (Overview) |
+| Commute | `modules/commute` | Home ↔ JSC drive time (Overview) |
+| OCI Free Tier | `modules/oci` | Local IMDS caps + idle-reclaim approx (OCI tab) |
 | Speedtest | `modules/speedtest` | Download/upload sample |
 
 See [docs/MODULES.md](docs/MODULES.md) for authoring and enablement.

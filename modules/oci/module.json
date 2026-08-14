@@ -1,0 +1,13 @@
+{
+  "id": "oci",
+  "version": "0.1.0",
+  "name": "OCI Free Tier",
+  "description": "Local IMDS snapshot of this OCI VM: Always Free shape/caps and idle-reclaim approximation from on-box CPU/RAM/network samples.",
+  "ui_page_id": "oci",
+  "schema_version": 1,
+  "executable": "run",
+  "default_interval_seconds": 300,
+  "timeout_seconds": 20,
+  "max_output_bytes": 65536,
+  "capabilities": ["http_client"]
+}

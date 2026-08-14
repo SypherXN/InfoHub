@@ -1,0 +1,7 @@
+#!/bin/sh
+# Prefer a module-local venv so the host does not need a system oci package.
+DIR=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+if [ -x "$DIR/.venv/bin/python3" ]; then
+  exec "$DIR/.venv/bin/python3" "$DIR/run.py"
+fi
+exec python3 "$DIR/run.py"

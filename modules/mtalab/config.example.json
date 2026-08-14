@@ -1,4 +1,6 @@
 {
   "database_path": "",
-  "stale_source_hours": 24
+  "stale_source_hours": 24,
+  "backup_dir": "/opt/infohub/mtalab-data/backups",
+  "backup_max_age_hours": 36
 }
