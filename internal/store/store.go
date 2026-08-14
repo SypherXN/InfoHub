@@ -409,12 +409,19 @@ func (s *Store) IngestModuleData(hostID string, payload models.ModuleDataPayload
 	if obs.IsZero() {
 		obs = time.Now().UTC()
 	}
+	payload.ObservedAt = obs
 	_, err = s.db.Exec(`INSERT INTO module_data(host_id, module_id, schema_version, data_json, quality, error, observed_at, received_at)
 		VALUES (?,?,?,?,?,?,?,?)
 		ON CONFLICT(host_id, module_id) DO UPDATE SET schema_version=excluded.schema_version, data_json=excluded.data_json,
 			quality=excluded.quality, error=excluded.error, observed_at=excluded.observed_at, received_at=excluded.received_at`,
 		hostID, payload.ModuleID, payload.SchemaVersion, string(dataJSON), quality, payload.Error, obs.UTC().Format(time.RFC3339), now)
-	return err
+	if err != nil {
+		return err
+	}
+	if metrics := metricsFromModule(payload); len(metrics) > 0 {
+		return s.IngestMetrics(hostID, models.MetricBatch{Metrics: metrics})
+	}
+	return nil
 }
 
 func (s *Store) RevokeDevice(deviceID string) error {

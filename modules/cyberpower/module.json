@@ -1,6 +1,6 @@
 {
   "id": "cyberpower",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "CyberPower UPS",
   "description": "USB HID + PowerPanel status on the PC with the UPS USB cable (not Ethernet/RMCARD).",
   "ui_page_id": "cyberpower",
@@ -8,6 +8,6 @@
   "executable": "run.py",
   "default_interval_seconds": 60,
   "timeout_seconds": 20,
-  "max_output_bytes": 32768,
+  "max_output_bytes": 65536,
   "capabilities": ["usb_hid", "local_sqlite"]
 }

@@ -31,6 +31,7 @@ def memory_db() -> sqlite3.Connection:
             Model TEXT,
             FV TEXT,
             RatPow REAL,
+            LP REAL,
             upsState INTEGER,
             Event TEXT,
             PowSour INTEGER,
@@ -38,15 +39,26 @@ def memory_db() -> sqlite3.Connection:
         );
         CREATE TABLE EventEnum (
             number INTEGER,
-            description TEXT
+            description TEXT,
+            status INTEGER
+        );
+        CREATE TABLE EventLog (
+            id INTEGER PRIMARY KEY,
+            EventId INTEGER,
+            CreateTime TEXT,
+            Duration INTEGER
         );
         CREATE TABLE Configuration (
             id INTEGER PRIMARY KEY,
             isBattNeedReplaced INTEGER
         );
-        INSERT INTO EventEnum(number, description) VALUES
-            (0, 'Utility power failed, transfer to backup mode'),
-            (80, 'Communication with the UPS has been lost');
+        INSERT INTO EventEnum(number, description, status) VALUES
+            (0, 'Utility power failed, transfer to backup mode', 2),
+            (2, 'AVR Boost started', 1),
+            (3, 'AVR Buck started', 1),
+            (6, 'Utility over voltage, transfer to backup mode', 2),
+            (8, 'Utility under voltage, transfer to backup mode', 2),
+            (80, 'Communication with the UPS has been lost', 2);
         INSERT INTO Configuration(id, isBattNeedReplaced) VALUES (1, 0);
         """
     )
@@ -69,6 +81,7 @@ def add_log(conn: sqlite3.Connection, **over: object) -> None:
         "Model": "CP1500AVRLCD3",
         "FV": "BF0200AC8213",
         "RatPow": 1500,
+        "LP": 900,
         "upsState": 0,
         "Event": None,
         "PowSour": 0,
@@ -79,10 +92,10 @@ def add_log(conn: sqlite3.Connection, **over: object) -> None:
         """
         INSERT INTO DeviceLog(
             LocalTime, InSta, InVolt, OutSta, OutVolt, BatSta, BatCap, BatRun, BatVolt,
-            SysTemp, SN, Model, FV, RatPow, upsState, Event, PowSour, DevLoad
+            SysTemp, SN, Model, FV, RatPow, LP, upsState, Event, PowSour, DevLoad
         ) VALUES (
             :LocalTime, :InSta, :InVolt, :OutSta, :OutVolt, :BatSta, :BatCap, :BatRun, :BatVolt,
-            :SysTemp, :SN, :Model, :FV, :RatPow, :upsState, :Event, :PowSour, :DevLoad
+            :SysTemp, :SN, :Model, :FV, :RatPow, :LP, :upsState, :Event, :PowSour, :DevLoad
         )
         """,
         row,
@@ -99,8 +112,13 @@ class PowerPanelCollect(unittest.TestCase):
         data = out["data"]
         self.assertEqual(data["source"], "powerpanel")
         self.assertEqual(data["ident"]["model"], "CP1500AVRLCD3")
-        self.assertIsNone(data["ident"]["firmware"])
+        self.assertEqual(data["ident"]["firmware"], "BF0200AC8213")
         self.assertEqual(data["ident"]["rated_va"], 1500)
+        self.assertEqual(data["ident"]["rated_watts"], 900)
+        self.assertEqual(data["ident"]["power_rating"], "1500 VA / 900 Watts")
+        self.assertEqual(data["problems"]["power_outage"]["times"], "Never")
+        self.assertEqual(data["problems"]["boost"]["duration"], "None")
+        self.assertEqual(data["events"], [])
         self.assertTrue(data["status"]["on_line"])
         self.assertFalse(data["status"]["on_battery"])
         self.assertEqual(data["battery"]["capacity_percent"], 100.0)
@@ -218,6 +236,46 @@ class PowerPanelCollect(unittest.TestCase):
         self.assertEqual(out["data"]["status"]["power_source_label"], "Battery Power")
         self.assertEqual(out["data"]["status"]["battery_detail"], "Discharging")
         self.assertIn("on battery", out["error"])
+
+
+    def test_problem_summary_counts_outage_not_comm_lost(self):
+        conn = memory_db()
+        add_log(conn)
+        conn.executemany(
+            "INSERT INTO EventLog(EventId, CreateTime, Duration) VALUES (?, ?, ?)",
+            [
+                (0, "2026-08-12 08:00:00.000000", 120),
+                (2, "2026-08-13 09:00:00.000000", 30),
+                (80, "2026-08-14 12:47:08.000000", 0),
+                (0, "2026-07-01 08:00:00.000000", 999),
+            ],
+        )
+        now = datetime(2026, 8, 14, 12, 52, 10)
+        out = collect(conn, now=now, stale_seconds=90)
+        problems = out["data"]["problems"]
+        self.assertEqual(problems["power_outage"]["times"], "1")
+        self.assertEqual(problems["power_outage"]["duration"], "2m")
+        self.assertEqual(problems["boost"]["times"], "1")
+        self.assertEqual(problems["boost"]["duration"], "30s")
+        self.assertEqual(problems["invert"]["times"], "1")
+        self.assertEqual(problems["under_voltage"]["times"], "Never")
+        events = out["data"]["events"]
+        self.assertEqual(events[0]["text"], "Communication with the UPS has been lost")
+        self.assertEqual(events[0]["at"], "2026-08-14 12:47:08")
+        self.assertEqual(events[0]["tone"], "error")
+        blob = json.dumps(out)
+        self.assertNotIn("BHPPYSECRET", blob)
+
+    def test_series_downsamples_battery_and_voltage(self):
+        conn = memory_db()
+        add_log(conn, LocalTime="2026-08-14 10:00:00.000000", BatCap=90.0, OutVolt=118.0, BatRun=20.0)
+        add_log(conn, LocalTime="2026-08-14 12:51:55.000000", BatCap=100.0, OutVolt=121.0, BatRun=25.0)
+        now = datetime(2026, 8, 14, 12, 52, 10)
+        out = collect(conn, now=now, stale_seconds=90)
+        series = out["data"]["series"]
+        self.assertGreaterEqual(len(series["battery_percent"]), 2)
+        self.assertEqual(series["battery_percent"][-1]["v"], 100.0)
+        self.assertEqual(series["output_voltage"][-1]["v"], 121.0)
 
 
 class SourceDispatch(unittest.TestCase):

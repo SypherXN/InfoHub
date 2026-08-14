@@ -94,7 +94,8 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 `modules/cyberpower` — USB HID + PowerPanel on the Windows PC that has the UPS USB cable. Not Ethernet; the RJ45 on these units is surge pass-through only.
 
 - Live USB HID: load %, watts, voltages, AC vs battery, Fully Charged
-- PowerPanel Personal `PPPE_Db.db` `DeviceLog` as the local log
+- PowerPanel Personal `PPPE_Db.db` `DeviceLog` as the local log, plus `EventLog` problem summary and events
+- UI charts for battery %, output voltage, load, watts, and runtime
 - Optional SNMP only if a separate RMCARD exists (`source: snmp`)
 - UI: `web/src/module-pages/CyberPowerPage.tsx` (`ui_page_id: cyberpower`)
 - Setup: see [`modules/cyberpower/README.md`](../modules/cyberpower/README.md)

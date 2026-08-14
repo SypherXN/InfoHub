@@ -35,7 +35,7 @@ If the USB cable is unplugged, HID fails and `DeviceLog` stops updating — the 
 
 ## What it collects
 
-Power source, output voltage, input/output condition, battery %, Fully Charged / charging / on battery, runtime, load %, watts, hardware status, battery pack voltage, rated VA/W.
+Power source, output voltage, input/output condition, battery %, Fully Charged / charging / on battery, runtime, load %, watts, hardware status, battery pack voltage, rated VA/W, PowerPanel problem summary (outage / AVR), event log, and 24h sparklines for battery and output voltage.
 
 ## Dry-run
 

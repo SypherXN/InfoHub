@@ -224,3 +224,68 @@ button.card { cursor: pointer; width: 100%; }
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.ups-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px 24px;
+  margin-top: 8px;
+}
+.ups-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  margin-top: 6px;
+}
+.ups-table th,
+.ups-table td {
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+}
+.ups-table th:not(:first-child),
+.ups-table td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.ups-table thead th {
+  color: #8b93a7;
+  font-weight: 500;
+  font-size: 13px;
+}
+.event-log {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.event-log-row {
+  display: grid;
+  grid-template-columns: 12px 1fr;
+  gap: 10px;
+  align-items: start;
+}
+.event-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-top: 6px;
+  background: #8b93a7;
+}
+.event-dot.error { background: #ff7b7b; }
+.event-dot.warn { background: #ffb446; }
+.event-dot.info { background: #5b8cff; }
+
+.recharts-default-tooltip {
+  background: #121826 !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border-radius: 10px !important;
+  color: #e8eefc !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.recharts-tooltip-label {
+  color: #e8eefc !important;
+  font-weight: 600;
+}

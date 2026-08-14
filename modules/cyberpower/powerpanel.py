@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import sqlite3
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
+
 from hid_ups import (
     BATTERY_STATUS,
     HARDWARE_STATUS,
@@ -22,6 +24,20 @@ EVENT_ON_BATTERY = {0, 6, 8, 56}
 EVENT_AVR_BOOST = {2}
 EVENT_AVR_BUCK = {3}
 EVENT_COMM_LOST = {80, 82, 84, 85, 86}
+# PowerPanel "Power Problem Summary" buckets (EventEnum.number).
+PROBLEM_GROUPS = {
+    "power_outage": {0},
+    "under_voltage": {8},
+    "over_voltage": {6},
+    "invert": {0, 6, 8},
+    "boost": {2},
+    "buck": {3},
+    "regulation": {2, 3},
+}
+PROBLEM_PERIOD_DAYS = 7
+EVENT_LIMIT = 15
+SERIES_POINTS = 72
+SERIES_HOURS = 24
 # Observed on utility: PowSour is 0 for every DeviceLog row.
 POWSOUR_UTILITY = 0
 
@@ -119,12 +135,159 @@ def firmware_label(raw: Any) -> str | None:
     text = str(raw or "").strip()
     if not text:
         return None
-    # PowerPanel stores a hex blob (e.g. BF0200AC8213) that is not a UI firmware string.
-    if len(text) >= 8 and all(c in "0123456789abcdefABCDEF" for c in text):
-        return None
     if text.lower() in {"none", "unknown", "n/a"}:
         return None
     return text
+
+
+def format_duration(seconds: float | None) -> str:
+    if seconds is None:
+        return "None"
+    total = int(round(float(seconds)))
+    if total <= 0:
+        return "None"
+    hours, rem = divmod(total, 3600)
+    minutes, secs = divmod(rem, 60)
+    parts: list[str] = []
+    if hours:
+        parts.append(f"{hours}h")
+    if minutes:
+        parts.append(f"{minutes}m")
+    if secs and not hours:
+        parts.append(f"{secs}s")
+    return " ".join(parts) if parts else "None"
+
+
+def problem_bucket(count: int, seconds: float) -> dict[str, Any]:
+    return {
+        "count": count,
+        "seconds": int(seconds) if count else 0,
+        "times": "Never" if count == 0 else str(count),
+        "duration": "None" if count == 0 else format_duration(seconds),
+    }
+
+
+def power_rating_label(rated_va: float | None, rated_watts: float | None) -> str | None:
+    parts: list[str] = []
+    if rated_va is not None:
+        parts.append(f"{int(rated_va)} VA")
+    if rated_watts is not None:
+        parts.append(f"{int(rated_watts)} Watts")
+    return " / ".join(parts) if parts else None
+
+
+def collect_problems(conn: sqlite3.Connection, *, now: datetime, days: int = PROBLEM_PERIOD_DAYS) -> dict[str, Any]:
+    empty = {
+        "period_days": days,
+        "power_outage": problem_bucket(0, 0),
+        "under_voltage": problem_bucket(0, 0),
+        "over_voltage": problem_bucket(0, 0),
+        "invert": problem_bucket(0, 0),
+        "boost": problem_bucket(0, 0),
+        "buck": problem_bucket(0, 0),
+        "regulation": problem_bucket(0, 0),
+    }
+    if not table_exists(conn, "EventLog"):
+        return empty
+    cutoff = (now - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+    rows = conn.execute(
+        "SELECT EventId, COALESCE(Duration, 0) FROM EventLog WHERE CreateTime >= ?",
+        (cutoff,),
+    ).fetchall()
+    counts = {key: 0 for key in PROBLEM_GROUPS}
+    seconds = {key: 0.0 for key in PROBLEM_GROUPS}
+    for row in rows:
+        eid = as_int(row[0])
+        dur = as_number(row[1]) or 0.0
+        if eid is None:
+            continue
+        for key, ids in PROBLEM_GROUPS.items():
+            if eid in ids:
+                counts[key] += 1
+                seconds[key] += dur
+    out = {"period_days": days}
+    for key in PROBLEM_GROUPS:
+        out[key] = problem_bucket(counts[key], seconds[key])
+    return out
+
+
+def collect_events(conn: sqlite3.Connection, *, limit: int = EVENT_LIMIT) -> list[dict[str, Any]]:
+    if not table_exists(conn, "EventLog"):
+        return []
+    event_cols = {r[1] for r in conn.execute("PRAGMA table_info(EventLog)")}
+    duration_expr = "COALESCE(e.Duration, 0)" if "Duration" in event_cols else "0"
+    enum_cols: set[str] = set()
+    if table_exists(conn, "EventEnum"):
+        enum_cols = {r[1] for r in conn.execute("PRAGMA table_info(EventEnum)")}
+    desc_sel = "n.description" if "description" in enum_cols else "NULL"
+    status_sel = "n.status" if "status" in enum_cols else "NULL"
+    join = "LEFT JOIN EventEnum n ON n.number = e.EventId" if enum_cols else ""
+    order_sql = "e.CreateTime DESC"
+    if "id" in event_cols:
+        order_sql += ", e.id DESC"
+    sql = f"""
+        SELECT e.EventId, e.CreateTime, {duration_expr}, {desc_sel}, {status_sel}
+        FROM EventLog e
+        {join}
+        ORDER BY {order_sql}
+        LIMIT ?
+    """
+    rows = conn.execute(sql, (limit,)).fetchall()
+    events: list[dict[str, Any]] = []
+    for row in rows:
+        eid = as_int(row[0])
+        desc = str(row[3] or "").strip()
+        status_code = as_int(row[4])
+        if not desc:
+            desc = f"Event {eid}" if eid is not None else "UPS event"
+        tone = "info"
+        if status_code is not None and status_code >= 2:
+            tone = "error"
+        elif status_code == 1:
+            tone = "warn"
+        events.append(
+            {
+                "id": eid,
+                "at": str(row[1] or "")[:19],
+                "duration_seconds": as_int(row[2]) or 0,
+                "text": desc,
+                "tone": tone,
+            }
+        )
+    return events
+
+
+def collect_series(conn: sqlite3.Connection, *, now: datetime, hours: int = SERIES_HOURS, points: int = SERIES_POINTS) -> dict[str, list[dict[str, Any]]]:
+    out: dict[str, list[dict[str, Any]]] = {
+        "battery_percent": [],
+        "output_voltage": [],
+        "runtime_minutes": [],
+    }
+    if not table_exists(conn, "DeviceLog"):
+        return out
+    cutoff = (now - timedelta(hours=hours)).strftime("%Y-%m-%d %H:%M:%S")
+    mapping = {
+        "battery_percent": "BatCap",
+        "output_voltage": "OutVolt",
+        "runtime_minutes": "BatRun",
+    }
+    for key, col in mapping.items():
+        rows = conn.execute(
+            f"SELECT LocalTime, {col} FROM DeviceLog WHERE LocalTime >= ? AND {col} IS NOT NULL ORDER BY id",
+            (cutoff,),
+        ).fetchall()
+        if not rows:
+            continue
+        step = max(1, len(rows) // points)
+        series: list[dict[str, Any]] = []
+        for i, row in enumerate(rows):
+            if i % step != 0 and i != len(rows) - 1:
+                continue
+            stamp = parse_local_time(row[0])
+            stamp_label = stamp.strftime("%m-%d %H:%M") if stamp else str(row[0])[:16]
+            series.append({"t": stamp_label, "v": round(float(row[1]), 2)})
+        out[key] = series[-points:]
+    return out
 
 
 def event_description(conn: sqlite3.Connection, event_id: int | None) -> str | None:
@@ -194,6 +357,7 @@ def collect(conn: sqlite3.Connection, *, now: datetime | None = None, stale_seco
         "firmware": firmware,
         "rated_va": rated_va,
         "rated_watts": rated_watts,
+        "power_rating": power_rating_label(rated_va, rated_watts),
     }
 
     event_id = as_int(row["Event"] if "Event" in keys else None)
@@ -271,6 +435,9 @@ def collect(conn: sqlite3.Connection, *, now: datetime | None = None, stale_seco
         "rated_va": rated_va,
         "rated_watts": rated_watts,
     }
+    data["problems"] = collect_problems(conn, now=now)
+    data["events"] = collect_events(conn)
+    data["series"] = collect_series(conn, now=now)
 
     stale = local_time is None or age_seconds is None or age_seconds > float(stale_seconds)
     err_msgs: list[str] = []
@@ -316,6 +483,7 @@ def apply_hid(result: dict[str, Any], hid: dict[str, Any] | None) -> dict[str, A
     if hid.get("rated_watts") is not None:
         ident["rated_watts"] = hid["rated_watts"]
         output["rated_watts"] = hid["rated_watts"]
+    ident["power_rating"] = power_rating_label(ident.get("rated_va"), ident.get("rated_watts"))
     if hid.get("capacity_percent") is not None:
         battery["capacity_percent"] = hid["capacity_percent"]
     if hid.get("runtime_seconds") is not None:

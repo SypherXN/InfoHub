@@ -281,7 +281,9 @@ def main() -> int:
     data["ident"] = {
         "model": values.get("model"),
         "firmware": values.get("firmware"),
-        "serial": values.get("serial"),
+        "rated_va": None,
+        "rated_watts": None,
+        "power_rating": None,
     }
     data["status"] = {
         "output_code": out_status_code or None,
