@@ -1,45 +1,54 @@
 # CyberPower UPS InfoHub module
 
-Polls a CyberPower UPS **Ethernet / RMCARD** over SNMP from a LAN host (e.g. your home server). The InfoHub agent pushes the snapshot to the InfoHub API.
+This module is for a **USB (or serial) CyberPower UPS** attached to a Windows PC — for example a CP1500AVRLCD3. It does **not** use Ethernet.
 
-USB/PowerPanel is **not** required for this module.
+That unit has USB HID plus a serial/DB9 port. The RJ45 jack on the back is **surge pass-through only**, not a management port and not PoE. There is no RMCARD to SNMP-poll.
 
-## Prerequisites on the UPS card
+Install the collector on the **PC that has the USB cable plugged into the UPS**. Keep **PowerPanel Personal** running. InfoHub:
 
-1. Plug the UPS Ethernet into your LAN and give it a DHCP reservation or static IP.
-2. Open the card web UI (`http://<ups-ip>/`) — defaults are often `cyber` / `cyber`.
-3. Enable **SNMPv1 or SNMPv2c**, set a read community (e.g. `public` or a private string), and allow your home server IP.
+1. Reads live status over **USB HID** (load %, watts, voltages, AC vs battery, Fully Charged).
+2. Reads PowerPanel’s local `PPPE_Db.db` `DeviceLog` as a fallback / last-known log.
 
-## Install on the home server
+No SNMP, no cloud login, and no UPS Ethernet.
 
-1. Copy this directory to the agent modules path.
-2. Copy `config.example.json` → `config.json`:
+## Install on the Windows PC
+
+1. Copy this directory to `C:\ProgramData\InfoHub\modules\cyberpower`.
+2. `config.json`:
 
 ```json
 {
-  "host": "192.168.1.50",
-  "port": 161,
-  "community": "public",
-  "snmp_version": "2c"
+  "source": "powerpanel",
+  "stale_seconds": 90
 }
 ```
 
-Or env vars (passed through by the agent):
+PowerPanel’s database is found automatically at:
 
-- `CYBERPOWER_HOST` / `UPS_HOST`
-- `CYBERPOWER_COMMUNITY` / `UPS_COMMUNITY`
-- `CYBERPOWER_PORT`, `CYBERPOWER_SNMP_VERSION`
+`C:\Program Files (x86)\CyberPower PowerPanel Personal\assets\PPPE_Db.db`
 
-3. Enable **cyberpower** for that host in InfoHub Settings and redeploy the PWA.
+Override with `database_path` or `CYBERPOWER_DATABASE_PATH` if it lives elsewhere.
+
+3. Enable **cyberpower** for that host in InfoHub Settings.
+
+If the USB cable is unplugged, HID fails and `DeviceLog` stops updating — the module reports an error instead of a stale 100%.
 
 ## What it collects
 
-Battery %, runtime, on-line / on-battery, load %, watts, input/output voltage, temperature (if present), model/serial.
-
-Uses CPS-MIB enterprise OIDs (`1.3.6.1.4.1.3808…`) via a stdlib SNMPv1/v2c client.
+Power source, output voltage, input/output condition, battery %, Fully Charged / charging / on battery, runtime, load %, watts, hardware status, battery pack voltage, rated VA/W.
 
 ## Dry-run
 
 ```bash
-echo '{"host_id":"homeserver","settings":{"host":"192.168.1.50","community":"public"}}' | ./run.py
+echo '{"settings":{"source":"powerpanel"}}' | python3 ./run.py
 ```
+
+On Windows (PowerPanel + USB connected):
+
+```powershell
+echo '{"settings":{}}' | py -3 -u C:\ProgramData\InfoHub\modules\cyberpower\run.py
+```
+
+## Optional: RMCARD SNMP
+
+Only if you later add a real Ethernet management card. Set `source` to `snmp` and `host` to the card’s IP. That is not how the USB/serial units work.

@@ -1,13 +1,13 @@
 {
   "id": "cyberpower",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "name": "CyberPower UPS",
-  "description": "Polls a CyberPower UPS remote management card (Ethernet/RMCARD) over SNMP from a LAN host.",
+  "description": "USB HID + PowerPanel status on the PC with the UPS USB cable (not Ethernet/RMCARD).",
   "ui_page_id": "cyberpower",
   "schema_version": 1,
   "executable": "run.py",
   "default_interval_seconds": 60,
   "timeout_seconds": 20,
   "max_output_bytes": 32768,
-  "capabilities": ["snmp_client"]
+  "capabilities": ["usb_hid", "local_sqlite"]
 }

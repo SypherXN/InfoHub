@@ -64,7 +64,7 @@ make release
 | AMP | `modules/amp` | CubeCoders AMP panel (HTTP) |
 | playit.gg | `modules/playit` | playit.gg tunnel/agent status (HTTP) |
 | MTA Lab | `modules/mtalab` | Reads local `mta_lab.db` |
-| CyberPower UPS | `modules/cyberpower` | UPS RMCARD over SNMP |
+| CyberPower UPS | `modules/cyberpower` | USB HID + PowerPanel on the PC with the UPS cable |
 | Weather | `modules/weather` | Open-Meteo forecast |
 | Latency | `modules/latency` | TCP/HTTP probe times |
 | Speedtest | `modules/speedtest` | Download/upload sample |

@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""InfoHub module: CyberPower UPS status via RMCARD SNMP.
+"""InfoHub module: CyberPower UPS status over USB.
 
-Runs on a LAN host that can reach the UPS Ethernet/management card.
-No USB/PowerPanel required for monitoring. Agent pushes results to InfoHub API.
+USB/serial units (CP1500AVRLCD3 and similar): run on the PC with the USB cable.
+Reads live HID plus PowerPanel Personal SQLite. The UPS RJ45 jack is surge
+pass-through, not a management port.
+
+Optional: SNMP if a separate RMCARD is present (source=snmp + host).
+Agent pushes results to the InfoHub API.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import sys
 from datetime import datetime, timezone
 from typing import Any
 
+from powerpanel import read_snapshot, resolve_db_path
 from snmp_client import snmp_get_many
 
 
@@ -92,6 +97,11 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
         or "2c",
         "timeout_seconds": float(os.environ.get("CYBERPOWER_TIMEOUT") or 3),
         "voltage_scale": float(os.environ.get("CYBERPOWER_VOLTAGE_SCALE") or 0.1),
+        "source": os.environ.get("CYBERPOWER_SOURCE") or "powerpanel",
+        "database_path": os.environ.get("CYBERPOWER_DATABASE_PATH")
+        or os.environ.get("POWERPANEL_DATABASE_PATH")
+        or "",
+        "stale_seconds": float(os.environ.get("CYBERPOWER_STALE_SECONDS") or 90),
     }
     cfg.update(load_local_config())
     settings = stdin_obj.get("settings") or {}
@@ -109,9 +119,34 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
         cfg["voltage_scale"] = float(cfg.get("voltage_scale") or 0.1)
     except (TypeError, ValueError):
         cfg["voltage_scale"] = 0.1
+    try:
+        cfg["stale_seconds"] = float(cfg.get("stale_seconds") or 90)
+    except (TypeError, ValueError):
+        cfg["stale_seconds"] = 90.0
     ver = str(cfg.get("snmp_version") or "2c").lower().replace("v", "")
     cfg["snmp_version"] = "1" if ver in {"1", "v1"} else "2c"
+    src = str(cfg.get("source") or "powerpanel").strip().lower()
+    if src in {"sqlite", "usb", "hid", "local"}:
+        src = "powerpanel"
+    if src in {"rmcard", "ethernet"}:
+        src = "snmp"
+    if src not in {"auto", "snmp", "powerpanel"}:
+        src = "powerpanel"
+    cfg["source"] = src
     return cfg
+
+
+def resolve_source(cfg: dict[str, Any]) -> str:
+    source = str(cfg.get("source") or "powerpanel").strip().lower()
+    if source in {"snmp", "powerpanel"}:
+        return source
+    host = str(cfg.get("host") or "").strip()
+    if host:
+        return "snmp"
+    path = resolve_db_path(cfg)
+    if path and os.path.isfile(path):
+        return "powerpanel"
+    return ""
 
 
 def as_number(v: Any) -> float | None:
@@ -170,6 +205,13 @@ def main() -> int:
         return 0
 
     cfg = merge_settings(stdin_obj if isinstance(stdin_obj, dict) else {})
+    source = resolve_source(cfg)
+    if source == "powerpanel":
+        out = read_snapshot(cfg)
+        out.setdefault("data", {})["fetched_at"] = utc_now()
+        print(json.dumps(out))
+        return 0
+
     host = str(cfg.get("host") or "").strip()
     data: dict[str, Any] = {
         "source": "snmp",
@@ -184,12 +226,15 @@ def main() -> int:
         "output": None,
     }
 
-    if not host:
+    if source != "snmp" or not host:
         print(
             json.dumps(
                 {
                     "quality": "error",
-                    "error": "host required (CYBERPOWER_HOST / config host = UPS RMCARD IP)",
+                    "error": (
+                        "set source=powerpanel on the PC with the UPS USB cable "
+                        "(PowerPanel Personal + USB HID); SNMP host is only for an RMCARD"
+                    ),
                     "data": data,
                 }
             )

@@ -5,13 +5,20 @@ type CyberPowerData = {
   source?: string
   fetched_at?: string
   host?: string
-  ident?: { model?: string; firmware?: string; serial?: string } | null
+  hid?: boolean
+  ident?: { model?: string; firmware?: string; serial?: string; rated_va?: number | null; rated_watts?: number | null } | null
   status?: {
     output?: string
     battery?: string
     input?: string
     on_line?: boolean
     on_battery?: boolean
+    event?: string | null
+    power_source_label?: string | null
+    input_condition?: string | null
+    output_condition?: string | null
+    battery_detail?: string | null
+    hardware?: string | null
   } | null
   battery?: {
     capacity_percent?: number | null
@@ -19,6 +26,7 @@ type CyberPowerData = {
     temperature_c?: number | null
     runtime_seconds?: number | null
     runtime_minutes?: number | null
+    replace_recommended?: boolean | null
   } | null
   input?: { voltage?: number | null; frequency_hz?: number | null; status?: string } | null
   output?: {
@@ -28,7 +36,25 @@ type CyberPowerData = {
     current_amps?: number | null
     watts?: number | null
     status?: string
+    rated_va?: number | null
+    rated_watts?: number | null
+    apparent_va?: number | null
   } | null
+}
+
+function sourceLabel(data: CyberPowerData): string {
+  if (data.hid) return 'USB HID'
+  if (data.source === 'powerpanel') return 'PowerPanel USB'
+  if (data.host) return String(data.host)
+  return 'UPS'
+}
+
+function loadLine(output: CyberPowerData['output']): string {
+  if (!output) return '—'
+  const pct = output.load_percent != null ? `${Number(output.load_percent).toFixed(0)}%` : null
+  const watts = output.watts != null ? `${Number(output.watts).toFixed(0)} W` : null
+  if (pct && watts) return `${pct} (${watts})`
+  return pct || watts || '—'
 }
 
 export default function CyberPowerPage({ hosts, moduleId = 'cyberpower' }: ModulePageProps) {
@@ -40,13 +66,13 @@ export default function CyberPowerPage({ hosts, moduleId = 'cyberpower' }: Modul
     <div className="page">
       <header className="page-header">
         <h1>CyberPower UPS</h1>
-        <p className="muted">RMCARD status polled over SNMP from a LAN host</p>
+        <p className="muted">USB via PowerPanel on the PC attached to the UPS</p>
       </header>
 
       {views.length === 0 && (
         <div className="card empty">
-          UPS module not reporting yet. Install it on a host that can reach the UPS Ethernet card, set
-          <code> host </code> / <code>CYBERPOWER_HOST</code>, enable SNMP on the card, then enable the module.
+          UPS module not reporting yet. Install it on the PC with the USB cable, keep PowerPanel Personal
+          running, then enable the module in Settings.
         </div>
       )}
 
@@ -58,6 +84,12 @@ export default function CyberPowerPage({ hosts, moduleId = 'cyberpower' }: Modul
         const input = data.input
         const onBattery = !!status?.on_battery
         const tone = view?.quality === 'ok' && !view.stale ? 'ok' : 'warn'
+        const rated =
+          data.ident?.rated_va != null && data.ident?.rated_watts != null
+            ? `${Number(data.ident.rated_watts).toFixed(0)} W / ${Number(data.ident.rated_va).toFixed(0)} VA`
+            : data.ident?.rated_va != null
+              ? `${Number(data.ident.rated_va).toFixed(0)} VA`
+              : null
 
         return (
           <div key={host.id} className={`card ${view?.stale ? 'stale' : ''}`}>
@@ -70,8 +102,9 @@ export default function CyberPowerPage({ hosts, moduleId = 'cyberpower' }: Modul
               </span>
             </div>
             <div className="muted small">
-              {data.host || 'UPS'} · {data.ident?.model || 'CyberPower'}
+              {sourceLabel(data)} · {data.ident?.model || 'CyberPower'}
               {data.ident?.firmware ? ` · fw ${data.ident.firmware}` : ''}
+              {rated ? ` · ${rated}` : ''}
             </div>
 
             <div className="stat-row" style={{ marginTop: 16 }}>
@@ -98,42 +131,32 @@ export default function CyberPowerPage({ hosts, moduleId = 'cyberpower' }: Modul
               />
             </div>
 
-            <div className="summary-strip" style={{ marginTop: 16 }}>
-              <div>
-                <div className="muted small">Input</div>
-                <div className="big">
-                  {input?.voltage != null ? `${Number(input.voltage).toFixed(0)} V` : '—'}
-                </div>
-                <div className="muted small">{input?.status || ''}</div>
-              </div>
-              <div>
-                <div className="muted small">Output</div>
-                <div className="big">
-                  {output?.voltage != null ? `${Number(output.voltage).toFixed(0)} V` : '—'}
-                </div>
-                <div className="muted small">{output?.status || ''}</div>
-              </div>
-              <div>
-                <div className="muted small">Battery V</div>
-                <div className="big">
-                  {battery?.voltage != null ? `${Number(battery.voltage).toFixed(1)} V` : '—'}
-                </div>
-              </div>
-              <div>
-                <div className="muted small">Temp</div>
-                <div className="big">
-                  {battery?.temperature_c != null ? `${Number(battery.temperature_c).toFixed(0)}°C` : '—'}
-                </div>
-              </div>
-            </div>
+            <dl className="status-list">
+              <dt>Power source</dt>
+              <dd>{status?.power_source_label || (onBattery ? 'Battery Power' : 'AC Utility Power')}</dd>
+              <dt>Output voltage</dt>
+              <dd>{output?.voltage != null ? `${Number(output.voltage).toFixed(0)} V` : '—'}</dd>
+              <dt>Input condition</dt>
+              <dd>{status?.input_condition || input?.status || '—'}</dd>
+              <dt>Output condition</dt>
+              <dd>{status?.output_condition || output?.status || '—'}</dd>
+              <dt>Battery status</dt>
+              <dd>{status?.battery_detail || '—'}</dd>
+              <dt>UPS load</dt>
+              <dd>{loadLine(output)}</dd>
+              <dt>Hardware</dt>
+              <dd>{status?.hardware || '—'}</dd>
+              {battery?.voltage != null && (
+                <>
+                  <dt>Battery voltage</dt>
+                  <dd>{`${Number(battery.voltage).toFixed(1)} V`}</dd>
+                </>
+              )}
+            </dl>
 
-            {data.ident?.serial && (
-              <div className="muted small" style={{ marginTop: 12 }}>
-                Serial {data.ident.serial}
-                {output?.current_amps != null ? ` · ${Number(output.current_amps).toFixed(1)} A` : ''}
-                {input?.frequency_hz != null ? ` · ${Number(input.frequency_hz).toFixed(1)} Hz` : ''}
-              </div>
-            )}
+            {battery?.replace_recommended ? (
+              <p className="error" style={{ marginTop: 12 }}>Battery replacement recommended</p>
+            ) : null}
 
             {view?.error && <p className="error" style={{ marginTop: 12 }}>{view.error}</p>}
           </div>
