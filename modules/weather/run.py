@@ -378,7 +378,7 @@ def main() -> int:
             json.dumps(
                 {
                     "quality": "error",
-                    "error": "latitude/longitude required (WEATHER_LATITUDE / WEATHER_LONGITUDE)",
+                    "error": "latitude/longitude required (site.json home, module settings, or WEATHER_LATITUDE / WEATHER_LONGITUDE)",
                     "data": {"fetched_at": utc_now()},
                 }
             )
@@ -393,9 +393,7 @@ def main() -> int:
     data: dict[str, Any] = {
         "source": "open-meteo",
         "fetched_at": utc_now(),
-        "label": cfg.get("label") or f"{lat:.2f},{lon:.2f}",
-        "latitude": lat,
-        "longitude": lon,
+        "label": cfg.get("label") or "Home",
         "temperature_unit": temp_unit,
         "wind_speed_unit": wind_unit,
         "current": None,

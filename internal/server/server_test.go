@@ -184,3 +184,95 @@ func TestKioskPairingAPI(t *testing.T) {
 		t.Fatalf("dashboard: %d %s", rr.Code, rr.Body.String())
 	}
 }
+
+func TestSiteConfigAdminAndAgentMerge(t *testing.T) {
+	mig, err := store.DefaultMigrationSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir(), time.Minute, mig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.EnsureAdminToken("admin-test"); err != nil {
+		t.Fatal(err)
+	}
+	h := server.New(st, slog.New(slog.NewTextHandler(os.Stderr, nil)), "").Handler()
+
+	body := []byte(`{"config":{"home":{"label":"Home","latitude":40.7,"longitude":-74.0},"work":{"label":"Work","latitude":40.75,"longitude":-73.98}}}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/site-config", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer admin-test")
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("put site: %d %s", rr.Code, rr.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/site-config", nil)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("kiosk must not read site config: %d", rr.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/site-config", nil)
+	req.Header.Set("Authorization", "Bearer admin-test")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(`"exists":true`)) {
+		t.Fatalf("get site: %d %s", rr.Code, rr.Body.String())
+	}
+
+	tokReq := httptest.NewRequest(http.MethodPost, "/api/v1/admin/enrollment-tokens", bytes.NewReader([]byte(`{"role":"agent"}`)))
+	tokReq.Header.Set("Authorization", "Bearer admin-test")
+	tokReq.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, tokReq)
+	var tok models.EnrollmentToken
+	_ = json.Unmarshal(rr.Body.Bytes(), &tok)
+
+	enrollBody, _ := json.Marshal(models.EnrollRequest{
+		Token: tok.Token, Hostname: "box1", OS: "linux", Arch: "amd64", AgentVersion: "0.1.0", Role: models.RoleAgent,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/enroll", bytes.NewReader(enrollBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	var enrolled models.EnrollResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &enrolled)
+
+	inv, _ := json.Marshal(models.ModuleInventory{Modules: []models.ModuleInventoryItem{
+		{ID: "weather", Version: "0.1.0", Name: "Weather", UIPageID: "weather", SchemaVersion: 1},
+	}})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/modules", bytes.NewReader(inv))
+	req.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusNoContent {
+		t.Fatalf("modules: %d %s", rr.Code, rr.Body.String())
+	}
+
+	enable, _ := json.Marshal(models.UpdateHostModuleConfig{Modules: []models.ModuleConfigEntry{{ID: "weather", Enabled: true}}})
+	req = httptest.NewRequest(http.MethodPut, "/api/v1/admin/hosts/"+enrolled.HostID+"/modules", bytes.NewReader(enable))
+	req.Header.Set("Authorization", "Bearer admin-test")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("enable: %d %s", rr.Code, rr.Body.String())
+	}
+	if bytes.Contains(rr.Body.Bytes(), []byte("latitude")) {
+		t.Fatal("admin module GET/PUT must not embed site coordinates")
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/agent/config", nil)
+	req.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(`"latitude":40.7`)) {
+		t.Fatalf("agent config should merge site coords: %d %s", rr.Code, rr.Body.String())
+	}
+}

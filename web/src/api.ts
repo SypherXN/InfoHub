@@ -101,6 +101,14 @@ export type PairingApproveResponse = {
   status: string
 }
 
+export type SiteConfigView = {
+  path: string
+  configured_path: string
+  exists: boolean
+  config: Record<string, unknown>
+  error?: string
+}
+
 const tokenKey = 'infohub_token'
 const roleKey = 'infohub_role'
 
@@ -148,6 +156,12 @@ export const client = {
     api<HostModuleConfig>(`/admin/hosts/${hostId}/modules`, {
       method: 'PUT',
       body: JSON.stringify({ modules }),
+    }),
+  getSiteConfig: () => api<SiteConfigView>('/admin/site-config'),
+  updateSiteConfig: (body: { path?: string; config?: Record<string, unknown> }) =>
+    api<SiteConfigView>('/admin/site-config', {
+      method: 'PUT',
+      body: JSON.stringify(body),
     }),
   createEnrollmentToken: (role: 'agent' | 'kiosk', label?: string) =>
     api<{ token: string; role: string; expires_at: string }>('/admin/enrollment-tokens', {

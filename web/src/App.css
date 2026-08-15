@@ -621,13 +621,20 @@ button.card { cursor: pointer; width: 100%; }
 .btn-row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   background: #121826;
   border: 1px solid rgba(255,255,255,0.12);
   border-radius: 10px;
   color: inherit;
   padding: 12px;
   min-height: 44px;
+}
+.field textarea {
+  min-height: 220px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.4;
+  resize: vertical;
 }
 
 .toggle-row {

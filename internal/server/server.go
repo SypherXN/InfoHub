@@ -58,6 +58,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/enroll-requests/approve", s.requireRole(models.RoleAdmin, s.handleApproveEnrollRequest))
 	mux.HandleFunc("GET /api/v1/admin/hosts/{hostId}/modules", s.requireRole(models.RoleAdmin, s.handleAdminGetModules))
 	mux.HandleFunc("PUT /api/v1/admin/hosts/{hostId}/modules", s.requireRole(models.RoleAdmin, s.handleAdminUpdateModules))
+	mux.HandleFunc("GET /api/v1/admin/site-config", s.requireRole(models.RoleAdmin, s.handleGetSiteConfig))
+	mux.HandleFunc("PUT /api/v1/admin/site-config", s.requireRole(models.RoleAdmin, s.handlePutSiteConfig))
 	mux.HandleFunc("POST /api/v1/admin/devices/{deviceId}/revoke", s.requireRole(models.RoleAdmin, s.handleRevoke))
 
 	if s.WebDir != "" {
@@ -300,7 +302,7 @@ func (s *Server) handleAgentConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "config failed", "internal")
 		return
 	}
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, s.Store.ApplySiteSettings(cfg))
 }
 
 func (s *Server) handleModuleData(w http.ResponseWriter, r *http.Request) {
@@ -477,6 +479,49 @@ func (s *Server) handleAdminUpdateModules(w http.ResponseWriter, r *http.Request
 	}
 	s.notify()
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) handleGetSiteConfig(w http.ResponseWriter, _ *http.Request) {
+	view, err := s.Store.SiteConfigView()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "site config failed", "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (s *Server) handlePutSiteConfig(w http.ResponseWriter, r *http.Request) {
+	var update models.SiteConfigUpdate
+	if err := decodeJSON(r, &update); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid body", "bad_request")
+		return
+	}
+	if update.Path == nil && update.Config == nil {
+		writeErr(w, http.StatusBadRequest, "path or config required", "bad_request")
+		return
+	}
+	if update.Path != nil {
+		if err := s.Store.SetSiteConfigPath(*update.Path); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				writeErr(w, http.StatusConflict, err.Error(), "conflict")
+				return
+			}
+			writeErr(w, http.StatusInternalServerError, "update path failed", "internal")
+			return
+		}
+	}
+	if update.Config != nil {
+		if err := s.Store.WriteSiteObject(update.Config); err != nil {
+			writeErr(w, http.StatusInternalServerError, "write site config failed", "internal")
+			return
+		}
+	}
+	view, err := s.Store.SiteConfigView()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "site config failed", "internal")
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func (s *Server) handleRevoke(w http.ResponseWriter, r *http.Request) {

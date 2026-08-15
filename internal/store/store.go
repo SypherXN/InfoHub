@@ -592,7 +592,7 @@ func (s *Store) ListHosts() ([]models.HostSummary, error) {
 		h.Latest, _ = s.latestMap(h.ID)
 		cfg, err := s.GetHostModuleConfig(h.ID)
 		if err == nil {
-			h.Modules = cfg.Modules
+			h.Modules = publicModuleEntries(cfg.Modules)
 		}
 		h.ModuleData, _ = s.moduleDataMap(h.ID)
 		out = append(out, h)

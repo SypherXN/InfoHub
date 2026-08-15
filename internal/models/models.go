@@ -132,6 +132,19 @@ type Dashboard struct {
 	Backup      DBBackupStatus  `json:"backup"`
 }
 
+type SiteConfigView struct {
+	Path           string         `json:"path"`
+	ConfiguredPath string         `json:"configured_path"`
+	Exists         bool           `json:"exists"`
+	Config         map[string]any `json:"config"`
+	Error          string         `json:"error,omitempty"`
+}
+
+type SiteConfigUpdate struct {
+	Path   *string        `json:"path"`
+	Config map[string]any `json:"config"`
+}
+
 type DBBackupStatus struct {
 	Found     bool       `json:"found"`
 	NewestAt  *time.Time `json:"newest_at,omitempty"`

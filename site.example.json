@@ -1,0 +1,21 @@
+{
+  "home": {
+    "label": "Home",
+    "latitude": 40.7128,
+    "longitude": -74.006,
+    "timezone": "America/New_York"
+  },
+  "work": {
+    "label": "Work",
+    "latitude": 40.758,
+    "longitude": -73.9855
+  },
+  "modules": {
+    "weather": {
+      "temperature_unit": "fahrenheit"
+    },
+    "commute": {
+      "provider": "auto"
+    }
+  }
+}

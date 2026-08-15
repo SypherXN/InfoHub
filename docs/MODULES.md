@@ -102,7 +102,7 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### Weather
 
-`modules/weather` — Open-Meteo current conditions (high/low, wind, UV, AQI) plus NWS alerts. Set lat/lon in config.
+`modules/weather` — Open-Meteo current conditions (high/low, wind, UV, AQI) plus NWS alerts. Home coordinates come from API `site.json`.
 
 - UI: Overview (`web/src/module-pages/OverviewPage.tsx`); the collector can run on any agent
 - Setup: see [`modules/weather/README.md`](../modules/weather/README.md)
@@ -136,4 +136,4 @@ WAN TCP/HTTP probes are collected by the **agent** and shown on **System → Net
 
 When both **amp** and **playit** modules are enabled on any hosts, the dashboard adds a core **Game Access** page (`ui_page_id: amp-playit`) that matches AMP instances to playit tunnels by name (no extra collector).
 
-Do not embed project frontend code into the agent. Keep secrets in host-local `config.json` or env vars, not in the public repo.
+Do not embed project frontend code into the agent. Keep home/work coordinates in the API host `site.json` (path stored in the InfoHub database). Keep machine secrets in host-local `config.json` or env vars, not in the public repo.

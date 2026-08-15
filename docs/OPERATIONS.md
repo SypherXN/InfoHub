@@ -14,7 +14,7 @@
 
 ## Backups
 
-The API writes a SQLite snapshot into `$INFOHUB_DATA_DIR/backups/infohub-YYYY-MM-DD.db` on startup and once a day, then deletes dated copies older than 7 days. Status is on the dashboard (`backup`) and Settings. Attention warns if a copy is missing or older than 36 hours.
+The API writes a SQLite snapshot into `$INFOHUB_DATA_DIR/backups/infohub-YYYY-MM-DD.db` on startup and once a day, then deletes dated copies older than 7 days. If `$INFOHUB_DATA_DIR/site.json` exists, a copy is written as `site-YYYY-MM-DD.json` in the same folder. Status is on the dashboard (`backup`) and Settings. Attention warns if a copy is missing or older than 36 hours.
 
 Manual snapshot if you need one outside that cycle:
 
@@ -23,6 +23,17 @@ sqlite3 "$INFOHUB_DATA_DIR/infohub.db" ".backup '$INFOHUB_DATA_DIR/backups/infoh
 ```
 
 Test restore on a scratch host periodically.
+
+## Site personal data
+
+Home/work coordinates and labels are **not** in git. They live in a JSON file on the API host (default `$INFOHUB_DATA_DIR/site.json`). The SQLite `app_settings.site_config_path` row stores that path (blank means the default). Edit the file from **Settings → Home & work**, or copy [`site.example.json`](../site.example.json) into place:
+
+```bash
+sudo install -m 600 -o infohub -g infohub site.example.json /var/lib/infohub/site.json
+# then replace the example coordinates with yours
+```
+
+The API merges `home` / `work` into weather and commute module settings when agents pull config. Host-local `modules/*/config.json` remains an override for machine secrets (AMP password, local SQLite paths). The kiosk dashboard does not receive those coordinates.
 
 ## Retention
 

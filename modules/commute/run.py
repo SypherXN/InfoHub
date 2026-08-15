@@ -159,7 +159,7 @@ def main() -> int:
             json.dumps(
                 {
                     "quality": "error",
-                    "error": "origin/destination lat/lon required",
+                    "error": "origin/destination lat/lon required (site.json home/work, module settings, or COMMUTE_* env)",
                     "data": {"fetched_at": utc_now()},
                 }
             )
@@ -201,8 +201,6 @@ def main() -> int:
         "fetched_at": utc_now(),
         "origin_label": cfg.get("origin_label") or "Home",
         "destination_label": cfg.get("destination_label") or "Work",
-        "origin": {"latitude": olat, "longitude": olon},
-        "destination": {"latitude": dlat, "longitude": dlon},
         "outbound": outbound,
         "inbound": inbound,
     }

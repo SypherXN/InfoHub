@@ -289,6 +289,37 @@ paths:
           description: Invalid pairing code
         "410":
           description: Pairing code expired
+  /admin/site-config:
+    get:
+      summary: Get the personal site.json path and contents
+      operationId: adminGetSiteConfig
+      security:
+        - AdminToken: []
+      responses:
+        "200":
+          description: Site config view
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteConfigView"
+    put:
+      summary: Set the site.json path and/or rewrite the file
+      operationId: adminUpdateSiteConfig
+      security:
+        - AdminToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SiteConfigUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SiteConfigView"
   /admin/hosts/{hostId}/modules:
     get:
       summary: Get module config for a host
@@ -692,6 +723,29 @@ components:
           type: string
         status:
           type: string
+    SiteConfigView:
+      type: object
+      required: [path, configured_path, exists, config]
+      properties:
+        path:
+          type: string
+        configured_path:
+          type: string
+        exists:
+          type: boolean
+        config:
+          type: object
+          additionalProperties: true
+        error:
+          type: string
+    SiteConfigUpdate:
+      type: object
+      properties:
+        path:
+          type: string
+        config:
+          type: object
+          additionalProperties: true
     PairingRequestSummary:
       type: object
       required: [id, hostname, status, created_at, expires_at]

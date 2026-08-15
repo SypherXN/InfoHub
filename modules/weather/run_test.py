@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import unittest
 
 from run import (
@@ -7,6 +8,7 @@ from run import (
     hourly_at,
     hourly_day_minmax,
     hourly_minmax,
+    merge_settings,
     parse_nws_alerts,
     pollen_from_current,
     rain_chance,
@@ -182,6 +184,17 @@ class WeatherHelpers(unittest.TestCase):
         }
         alerts = parse_nws_alerts(payload)
         self.assertEqual([a["event"] for a in alerts], ["Tornado Warning", "Heat Advisory"])
+
+    def test_stdin_settings_override_env(self):
+        os.environ["WEATHER_LATITUDE"] = "1"
+        os.environ["WEATHER_LONGITUDE"] = "2"
+        try:
+            cfg = merge_settings({"settings": {"latitude": 40.7128, "longitude": -74.006, "label": "Home"}})
+        finally:
+            os.environ.pop("WEATHER_LATITUDE", None)
+            os.environ.pop("WEATHER_LONGITUDE", None)
+        self.assertEqual(cfg["latitude"], 40.7128)
+        self.assertEqual(cfg["label"], "Home")
 
 
 if __name__ == "__main__":

@@ -38,6 +38,14 @@ describe('SettingsPage admin', () => {
         if (url.includes('/admin/enroll-requests')) {
           return Response.json({ requests: [] })
         }
+        if (url.includes('/admin/site-config')) {
+          return Response.json({
+            path: '/var/lib/infohub/site.json',
+            configured_path: '',
+            exists: false,
+            config: { home: { label: 'Home' }, work: { label: 'Work' } },
+          })
+        }
         return Response.json({
           host_id: 'desktop',
           revision: 1,
@@ -53,6 +61,7 @@ describe('SettingsPage admin', () => {
     expect(screen.getByText('Create enrollment token')).toBeInTheDocument()
     expect(screen.getByText('Approve kiosk')).toBeInTheDocument()
     expect(screen.getByText('InfoHub database')).toBeInTheDocument()
+    expect(screen.getByText('Home & work')).toBeInTheDocument()
     expect(screen.getByText(/keeping 7 days/)).toBeInTheDocument()
   })
 })

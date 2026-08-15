@@ -2,18 +2,22 @@
 
 Drive time **Home → Work** (and the return). Enable on any host; the dashboard shows it on **Overview**.
 
-Put your own coordinates in local `config.json` (gitignored). The values below are New York City examples only.
+Put real coordinates in the API host **site.json** (`home` and `work`, via Settings → Home & work). The values below are New York City examples only and must not be replaced with a real address in git.
 
 Default routing is [OSRM](https://project-osrm.org/) (typical drive, no live traffic). Optional live traffic: set `COMMUTE_GOOGLE_KEY` or `GOOGLE_MAPS_API_KEY` (Distance Matrix, `departure_time=now`).
 
 ```json
 {
-  "origin_label": "Home",
-  "destination_label": "Work",
-  "origin_latitude": 40.7128,
-  "origin_longitude": -74.006,
-  "destination_latitude": 40.758,
-  "destination_longitude": -73.9855
+  "home": {
+    "label": "Home",
+    "latitude": 40.7128,
+    "longitude": -74.006
+  },
+  "work": {
+    "label": "Work",
+    "latitude": 40.758,
+    "longitude": -73.9855
+  }
 }
 ```
 

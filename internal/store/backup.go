@@ -78,7 +78,30 @@ func (s *Store) BackupNow(now time.Time) error {
 		_ = os.Remove(tmp)
 		return err
 	}
+	_ = s.backupSiteConfig(now)
 	return s.pruneBackups(now)
+}
+
+var siteBackupNameRe = regexp.MustCompile(`^site-(\d{4}-\d{2}-\d{2})\.json$`)
+
+func (s *Store) backupSiteConfig(now time.Time) error {
+	src, err := s.SiteConfigPath()
+	if err != nil {
+		return err
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	dir := s.backupDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	name := "site-" + now.UTC().Format("2006-01-02") + ".json"
+	return os.WriteFile(filepath.Join(dir, name), b, 0o600)
 }
 
 func (s *Store) pruneBackups(now time.Time) error {
@@ -97,7 +120,15 @@ func (s *Store) pruneBackups(now time.Time) error {
 		}
 		day, ok := parseBackupDate(e.Name())
 		if !ok {
-			continue
+			m := siteBackupNameRe.FindStringSubmatch(e.Name())
+			if m == nil {
+				continue
+			}
+			parsed, err := time.Parse("2006-01-02", m[1])
+			if err != nil {
+				continue
+			}
+			day = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
 		}
 		if day.Before(oldest) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))

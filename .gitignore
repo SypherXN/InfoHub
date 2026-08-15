@@ -11,6 +11,7 @@ web/dist/
 *.log
 .env
 /tmp/
+/site.json
 modules/**/config.json
 modules/**/*.pem
 modules/**/.venv/

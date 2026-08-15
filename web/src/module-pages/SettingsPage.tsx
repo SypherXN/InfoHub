@@ -22,8 +22,23 @@ export default function SettingsPage({ hosts, adminMode, dashboard }: ModulePage
   const [installed, setInstalled] = useState<Array<{ id: string; name: string; version: string }>>([])
   const [displayMode, setDisplayMode] = useState<TabletDisplayMode>(getTabletDisplayMode())
   const [idleMinutes, setIdleMinutes] = useState(Math.round(getTapWakeIdleSeconds() / 60))
+  const [sitePath, setSitePath] = useState('')
+  const [siteResolved, setSiteResolved] = useState('')
+  const [siteJSON, setSiteJSON] = useState('')
+  const [siteExists, setSiteExists] = useState(false)
   const dbBackup = backupPhrase(dashboard?.backup)
   const keepDays = dashboard?.backup?.keep_days ?? 7
+
+  useEffect(() => {
+    if (!adminMode) return
+    client.getSiteConfig().then((view) => {
+      setSitePath(view.configured_path)
+      setSiteResolved(view.path)
+      setSiteExists(view.exists)
+      setSiteJSON(JSON.stringify(view.config ?? {}, null, 2))
+      if (view.error) setMessage(view.error)
+    }).catch((e) => setMessage(String(e)))
+  }, [adminMode])
 
   useEffect(() => {
     if (!adminMode || !selectedHost) return
@@ -119,6 +134,56 @@ export default function SettingsPage({ hosts, adminMode, dashboard }: ModulePage
           {dbBackup?.text || 'No backup yet'} · keeping {keepDays} days
         </p>
       </div>
+
+      {adminMode && (
+        <div className="card no-swipe">
+          <div className="card-title-row">
+            <strong>Home & work</strong>
+            <span className={`badge ${siteExists ? 'ok' : 'warn'}`}>{siteExists ? 'On disk' : 'Not created'}</span>
+          </div>
+          <p className="muted small" style={{ marginTop: 10 }}>
+            Coordinates and labels live in a JSON file on the API host. The database only stores the file path
+            (default <code>site.json</code> next to <code>infohub.db</code>). Agents receive weather/commute
+            settings from this file; the kiosk dashboard does not.
+          </p>
+          <label className="field">
+            <span>Configured path (blank = default)</span>
+            <input value={sitePath} onChange={(e) => setSitePath(e.target.value)} placeholder={siteResolved || 'site.json'} />
+          </label>
+          {siteResolved && (
+            <p className="muted small" style={{ marginTop: 8 }}>
+              Resolves to <code>{siteResolved}</code>
+            </p>
+          )}
+          <label className="field">
+            <span>site.json</span>
+            <textarea
+              value={siteJSON}
+              onChange={(e) => setSiteJSON(e.target.value)}
+              spellCheck={false}
+              rows={16}
+            />
+          </label>
+          <button
+            className="btn primary"
+            onClick={async () => {
+              try {
+                const config = JSON.parse(siteJSON) as Record<string, unknown>
+                const view = await client.updateSiteConfig({ path: sitePath, config })
+                setSitePath(view.configured_path)
+                setSiteResolved(view.path)
+                setSiteExists(view.exists)
+                setSiteJSON(JSON.stringify(view.config ?? {}, null, 2))
+                setMessage(view.exists ? 'Saved site.json' : 'Saved path')
+              } catch (e) {
+                setMessage(String(e))
+              }
+            }}
+          >
+            Save site.json
+          </button>
+        </div>
+      )}
 
       <div className="card no-swipe">
         <strong>Device credentials</strong>
