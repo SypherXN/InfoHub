@@ -113,7 +113,8 @@ describe('OciPage', () => {
     expect(screen.getByText('budget email')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open rusttools-a1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Open homebot' })).toBeInTheDocument()
-    expect(screen.getAllByText('not enough samples').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('PAYG').length).toBeGreaterThan(0)
+    expect(screen.queryByText('reclaim likely')).not.toBeInTheDocument()
   })
 
   it('flags billed spend', () => {

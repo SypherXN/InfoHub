@@ -371,7 +371,7 @@ def build_report(
         issues.append("stopped: " + ", ".join(stopped[:4]))
         quality = "error"
     worst = data["reclaim"]["worst"]
-    if worst in {"likely", "possible"} and quality == "ok":
+    if worst in {"likely", "possible"} and quality == "ok" and not data.get("payg"):
         quality = "degraded"
         issues.append(f"reclaim-shaped idle ({worst})")
 

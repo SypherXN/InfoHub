@@ -78,7 +78,9 @@ func Collect(now time.Time) (Snapshot, error) {
 		)
 	}
 
+	var ramBytes, diskBytes uint64
 	if vm, err := mem.VirtualMemory(); err == nil {
+		ramBytes = vm.Total
 		metrics = append(metrics,
 			models.MetricPoint{Name: "mem.used_percent", Value: vm.UsedPercent, Unit: "percent", ObservedAt: now},
 			models.MetricPoint{Name: "mem.total_bytes", Value: float64(vm.Total), Unit: "bytes", ObservedAt: now},
@@ -96,6 +98,7 @@ func Collect(now time.Time) (Snapshot, error) {
 
 	// Prefer root filesystem as the primary disk metric; keep full list in state.
 	if usage, err := disk.Usage(rootMount()); err == nil {
+		diskBytes = usage.Total
 		metrics = append(metrics,
 			models.MetricPoint{Name: "disk.used_percent", Value: usage.UsedPercent, Unit: "percent", ObservedAt: now},
 			models.MetricPoint{Name: "disk.total_bytes", Value: float64(usage.Total), Unit: "bytes", ObservedAt: now},
@@ -144,6 +147,7 @@ func Collect(now time.Time) (Snapshot, error) {
 	metrics = append(metrics, collectGPUUsage(now, state)...)
 	metrics = append(metrics, collectNetwork(now, state)...)
 	metrics = append(metrics, collectServices(now, state)...)
+	collectHardware(state, ramBytes, diskBytes)
 
 	if len(metrics) == 0 {
 		return Snapshot{}, fmt.Errorf("no metrics collected")

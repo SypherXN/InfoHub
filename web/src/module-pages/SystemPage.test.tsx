@@ -88,6 +88,22 @@ describe('SystemPage network latency', () => {
     expect(screen.getByText('rusttools-api-1')).toBeInTheDocument()
   })
 
+  it('hides Services when there are no units and no reboot', () => {
+    const empty: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        _state: {
+          ...(host.latest as { _state?: object })._state,
+          services: { ok: true, failed_count: 0, watched_count: 0, pending_reboot: false, units: [] },
+        },
+      },
+    }
+    render(<SystemPage {...props(empty)} />)
+    expect(screen.queryByText('Services')).not.toBeInTheDocument()
+    expect(screen.queryByText('All clear')).not.toBeInTheDocument()
+  })
+
   it('omits latency when the agent has not reported probes yet', () => {
     const without: HostSummary = {
       ...host,
@@ -192,11 +208,109 @@ describe('SystemPage GPU usage', () => {
     const cpuChart = screen.getByText('CPU % (24h)')
     const gpuChart = screen.getByText('GPU % (24h)')
     expect(cpuChart.closest('[data-chart-sync]')).toBe(gpuChart.closest('[data-chart-sync]'))
+    expect(cpuChart.closest('[data-chart-sync]')?.className).toMatch(/chart-grid-4/)
   })
 
   it('hides GPU usage on hosts without a GPU metric', () => {
     render(<SystemPage {...props()} />)
     expect(screen.queryByText('GPU % (24h)')).not.toBeInTheDocument()
     expect(screen.queryByText('GPU °C')).not.toBeInTheDocument()
+  })
+})
+
+describe('SystemPage CPU temperature', () => {
+  beforeEach(() => {
+    localStorage.setItem('infohub_token', 'kiosk')
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ host_id: 'desktop', metric: 'x', samples: [] })))
+  })
+
+  it('hides CPU temp when the host has no sensor', () => {
+    render(<SystemPage {...props()} />)
+    expect(screen.queryByText('Temp')).not.toBeInTheDocument()
+    expect(screen.queryByText('CPU °C (24h)')).not.toBeInTheDocument()
+    expect(screen.queryByText(/No CPU temperature sensor/)).not.toBeInTheDocument()
+  })
+
+  it('shows CPU temp when the host reports it', () => {
+    const withTemp: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        'temp.cpu_celsius': { value: 61 },
+      },
+    }
+    render(<SystemPage {...props(withTemp)} />)
+    expect(screen.getByText('Temp')).toBeInTheDocument()
+    expect(screen.getByText('61°C')).toBeInTheDocument()
+    expect(screen.getByText('CPU °C (24h)')).toBeInTheDocument()
+  })
+})
+
+describe('SystemPage hardware', () => {
+  beforeEach(() => {
+    localStorage.setItem('infohub_token', 'kiosk')
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ host_id: 'desktop', metric: 'x', samples: [] })))
+  })
+
+  it('lists hardware specs above Network', () => {
+    const withHw: HostSummary = {
+      ...host,
+      arch: 'amd64',
+      latest: {
+        ...host.latest,
+        'cpu.count': { value: 16 },
+        'mem.total_bytes': { value: 32 * 1024 ** 3 },
+        'disk.total_bytes': { value: 1024 ** 4 },
+        _state: {
+          ...(host.latest as { _state?: object })._state,
+          platform: 'Microsoft Windows 11 Pro',
+          platform_version: '25H2',
+          hardware: {
+            cpu_model: 'AMD Ryzen 9 7950X',
+            cpu_cores: 32,
+            cpu_physical: 16,
+            ram_bytes: 32 * 1024 ** 3,
+            gpu: 'NVIDIA GeForce RTX 4070 SUPER',
+          },
+        },
+      },
+    }
+    render(<SystemPage {...props(withHw)} />)
+    const hardware = screen.getByText('Hardware')
+    const network = screen.getByText('Network')
+    expect(hardware.compareDocumentPosition(network) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText('AMD Ryzen 9 7950X · 16 cores / 32 threads')).toBeInTheDocument()
+    expect(screen.getByText('NVIDIA GeForce RTX 4070 SUPER')).toBeInTheDocument()
+  })
+})
+
+describe('SystemPage chart layout', () => {
+  beforeEach(() => {
+    localStorage.setItem('infohub_token', 'kiosk')
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ host_id: 'desktop', metric: 'x', samples: [] })))
+  })
+
+  it('uses a 3+2 grid when usage and both temps are present', () => {
+    const desktop: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        'gpu.usage_percent': { value: 22 },
+        'temp.cpu_celsius': { value: 61 },
+        'temp.gpu_celsius': { value: 48 },
+      },
+    }
+    render(<SystemPage {...props(desktop)} />)
+    const grid = screen.getByText('CPU % (24h)').closest('[data-chart-sync]')
+    expect(grid?.className).toMatch(/chart-grid-5/)
+    expect(screen.getByText('GPU % (24h)')).toBeInTheDocument()
+    expect(screen.getByText('RAM % (24h)')).toBeInTheDocument()
+    expect(screen.getByText('CPU °C (24h)')).toBeInTheDocument()
+    expect(screen.getByText('GPU °C (24h)')).toBeInTheDocument()
+  })
+
+  it('keeps a two-up grid when only CPU and RAM charts are present', () => {
+    render(<SystemPage {...props()} />)
+    expect(screen.getByText('CPU % (24h)').closest('[data-chart-sync]')?.className).toMatch(/chart-grid-2/)
   })
 })

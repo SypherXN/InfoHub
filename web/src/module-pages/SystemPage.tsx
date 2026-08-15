@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { client, type HistorySample } from '../api'
 import type { ModulePageProps } from './registry'
 import { metricNumber, formatBytes, formatUptime, hostOSLabel, pickGpuTemp, timeAgo, hostState } from '../format'
 import { extractTailscale } from '../tailscale'
 import { SpeedtestSection, speedtestEnabled } from './SpeedtestPage'
 import { formatLatencyMs, hostLatency, latencyTargetLine } from '../networkLatency'
-import { hostServices, servicesBadge } from '../services'
+import { hostServices, servicesBadge, servicesVisible } from '../services'
 import { loadStat, swapStat } from '../hostPressure'
 import { hostIPChanges, ipChangeIsRecent, ipChangeLine } from '../ipChange'
-import { ChartSyncGroup, SimpleChartCard, historyChartPoint } from '../SyncedCharts'
+import { ChartSyncGroup, SimpleChartCard, chartGridClass, historyChartPoint } from '../SyncedCharts'
+import { hardwareRows } from '../hardware'
 
 type TempEntry = {
   key?: string
@@ -75,11 +76,26 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
     )
   }
 
-  const chartCpu = downsample(cpuHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value))
-  const chartMem = downsample(memHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value))
-  const chartCpuTemp = downsample(cpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value))
-  const chartGpuTemp = downsample(gpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value))
-  const chartGpuUsage = downsample(gpuUsageHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value))
+  const chartCpu = useMemo(
+    () => downsample(cpuHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    [cpuHistory],
+  )
+  const chartMem = useMemo(
+    () => downsample(memHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    [memHistory],
+  )
+  const chartCpuTemp = useMemo(
+    () => downsample(cpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    [cpuTempHistory],
+  )
+  const chartGpuTemp = useMemo(
+    () => downsample(gpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    [gpuTempHistory],
+  )
+  const chartGpuUsage = useMemo(
+    () => downsample(gpuUsageHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    [gpuUsageHistory],
+  )
 
   const cpuTemp = metricNumber(host.latest, 'temp.cpu_celsius')
   const gpuMetric = metricNumber(host.latest, 'temp.gpu_celsius')
@@ -115,6 +131,11 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
   const ips = hostIPChanges(host)
   const localChanged = ipChangeIsRecent(ips.local)
   const publicChanged = ipChangeIsRecent(ips.public)
+  const specs = hardwareRows(host)
+  const showGpuUsage = gpuUsage != null || chartGpuUsage.length > 0
+  const showCpuTemp = displayTemp != null || chartCpuTemp.length > 0
+  const showGpuTemp = gpuTemp != null || chartGpuTemp.length > 0
+  const chartCount = 2 + Number(showGpuUsage) + Number(showCpuTemp) + Number(showGpuTemp)
 
   return (
     <div className="page">
@@ -149,11 +170,13 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
           <Metric label="Disk" value={`${fmt(metricNumber(host.latest, 'disk.used_percent'))}%`} />
           {swap && <Metric label={swap.label} value={swap.value} warn={swap.warn} />}
           {load && <Metric label={load.label} value={load.value} warn={load.warn} />}
-          <Metric
-            label="Temp"
-            value={displayTemp == null ? '—' : `${displayTemp.toFixed(0)}°C`}
-            warn={displayTemp != null && displayTemp >= 85}
-          />
+          {(displayTemp != null || chartCpuTemp.length > 0) && (
+            <Metric
+              label="Temp"
+              value={displayTemp == null ? '—' : `${displayTemp.toFixed(0)}°C`}
+              warn={displayTemp != null && displayTemp >= 85}
+            />
+          )}
           {gpuTemp != null && (
             <Metric
               label="GPU °C"
@@ -171,14 +194,14 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
             swap?.detail ? `Swap ${swap.detail}` : '',
             cpuSource === 'processor_utility' ? 'Windows Processor Utility' : '',
             cpuSource === 'hwinfo' ? 'HWiNFO CPU Utility' : '',
-            cpuSensor ? cpuSensor : displayTemp == null ? 'No CPU temperature sensor' : '',
+            cpuSensor || '',
             maxTemp != null && cpuTemp != null && maxTemp !== cpuTemp ? `Max ${maxTemp.toFixed(0)}°C` : '',
             gpuLabel ? gpuLabel.replace(/^lhm:|^hwinfo:/, '').split(' /')[0] : '',
           ].filter(Boolean).join(' · ')}
         </div>
       </div>
 
-      {services && (svcBadge || (services.units || []).length > 0 || services.pending_reboot) && (
+      {servicesVisible(services) && (
         <div className="card" style={{ marginTop: 12 }}>
           <div className="card-title-row">
             <strong>Services</strong>
@@ -204,17 +227,33 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
         </div>
       )}
 
-      <ChartSyncGroup id={`perf-${host.id}`}>
+      <ChartSyncGroup id={`perf-${host.id}`} className={chartGridClass(chartCount)}>
         <SimpleChartCard title="CPU % (24h)" data={chartCpu} color="#5b8cff" domain={[0, 100]} unit="%" />
-        {(gpuUsage != null || chartGpuUsage.length > 0) && (
+        {showGpuUsage && (
           <SimpleChartCard title="GPU % (24h)" data={chartGpuUsage} color="#38bdf8" domain={[0, 100]} unit="%" />
         )}
         <SimpleChartCard title="RAM % (24h)" data={chartMem} color="#3ecf8e" domain={[0, 100]} unit="%" />
-        <SimpleChartCard title="CPU °C (24h)" data={chartCpuTemp} color="#f0a05a" domain={['auto', 'auto']} unit="°C" />
-        {(gpuTemp != null || chartGpuTemp.length > 0) && (
+        {showCpuTemp && (
+          <SimpleChartCard title="CPU °C (24h)" data={chartCpuTemp} color="#f0a05a" domain={['auto', 'auto']} unit="°C" />
+        )}
+        {showGpuTemp && (
           <SimpleChartCard title="GPU °C (24h)" data={chartGpuTemp} color="#c084fc" domain={['auto', 'auto']} unit="°C" />
         )}
       </ChartSyncGroup>
+
+      {specs.length > 0 && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="card-title-row"><strong>Hardware</strong></div>
+          <dl className="status-list">
+            {specs.map((row) => (
+              <Fragment key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </div>
+      )}
 
       <div className="card" style={{ marginTop: 12 }}>
         <div className="card-title-row">

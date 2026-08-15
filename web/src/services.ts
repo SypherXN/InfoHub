@@ -26,14 +26,18 @@ export function hostServices(host: HostSummary): ServicesInfo | null {
   return raw as ServicesInfo
 }
 
+export function servicesVisible(info: ServicesInfo | null): info is ServicesInfo {
+  if (!info) return false
+  if (info.pending_reboot) return true
+  return (info.units || []).length > 0
+}
+
 export function servicesBadge(info: ServicesInfo | null): { label: string; tone: 'ok' | 'warn' | 'error' } | null {
-  if (!info) return null
+  if (!servicesVisible(info) || !info) return null
   if (info.pending_reboot) return { label: 'Reboot pending', tone: 'warn' }
   const failed = info.failed_count ?? (info.units || []).filter((u) => u.ok === false).length
   if (failed > 0) return { label: `${failed} down`, tone: 'error' }
-  const n = info.watched_count ?? (info.units || []).length
-  if (n > 0) return { label: 'All up', tone: 'ok' }
-  return { label: 'All clear', tone: 'ok' }
+  return { label: 'All up', tone: 'ok' }
 }
 
 export function failedServiceNames(info: ServicesInfo | null): string[] {

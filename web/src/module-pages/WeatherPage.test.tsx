@@ -111,15 +111,16 @@ describe('WeatherCard / Overview', () => {
     expect(screen.getByText('Home')).toBeInTheDocument()
     expect(screen.getByText('Partly cloudy')).toBeInTheDocument()
     expect(screen.getByText('88°F')).toBeInTheDocument()
-    expect(screen.getByText('18 / 5 mph SE')).toBeInTheDocument()
-    expect(screen.getByText('40% / 10%')).toBeInTheDocument()
+    expect(screen.getByText('18/5 mph SE')).toBeInTheDocument()
+    expect(screen.getByText('40%/10%')).toBeInTheDocument()
     expect(screen.getByText(/Now 8 mph/)).toBeInTheDocument()
     expect(screen.getByText('Rain')).toBeInTheDocument()
-    expect(screen.getByText('7 High')).toBeInTheDocument()
+    expect(screen.getByText('7')).toBeInTheDocument()
+    expect(screen.getByText('High')).toBeInTheDocument()
     expect(screen.getByText('54')).toBeInTheDocument()
     expect(screen.getByText('Moderate')).toBeInTheDocument()
     expect(screen.getByText('Heat Advisory')).toBeInTheDocument()
-    expect(screen.getByText('92°F / 78°F')).toBeInTheDocument()
+    expect(screen.getByText('92°F/78°F')).toBeInTheDocument()
     expect(screen.queryByText('Pollen')).not.toBeInTheDocument()
     expect(screen.queryByText('2026-08-13')).not.toBeInTheDocument()
     expect(screen.queryByText('rusttools-a1')).not.toBeInTheDocument()
@@ -133,8 +134,8 @@ describe('WeatherCard / Overview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next day' }))
     expect(screen.getByText('Tomorrow')).toBeInTheDocument()
     expect(screen.getByText('Overcast')).toBeInTheDocument()
-    expect(screen.getByText('95°F / 80°F')).toBeInTheDocument()
-    expect(screen.getByText('14 / 2 mph S')).toBeInTheDocument()
+    expect(screen.getByText('95°F/80°F')).toBeInTheDocument()
+    expect(screen.getByText('14/2 mph S')).toBeInTheDocument()
     expect(screen.queryByText('Partly cloudy')).not.toBeInTheDocument()
     expect(screen.queryByText('88°F')).not.toBeInTheDocument()
     expect(screen.queryByText('AQI')).not.toBeInTheDocument()
@@ -203,7 +204,7 @@ describe('WeatherCard / Overview', () => {
     expect(screen.queryByText('Partly cloudy')).not.toBeInTheDocument()
   })
 
-  it('does not show commute on Overview even when the module is enabled', () => {
+  it('shows commute beside weather on Overview', () => {
     const withCommute = host({
       id: 'rt',
       hostname: 'rusttools-a1',
@@ -227,8 +228,11 @@ describe('WeatherCard / Overview', () => {
       },
     })
     render(<OverviewPage {...overviewProps([withCommute])} />)
-    expect(screen.queryByText('Commute')).not.toBeInTheDocument()
-    expect(screen.queryByText('Broadway')).not.toBeInTheDocument()
-    expect(screen.getByText('Home')).toBeInTheDocument()
+    const weather = screen.getByText('Home')
+    const commute = screen.getByText('Commute')
+    expect(weather.closest('.overview-local')).toBe(commute.closest('.overview-local'))
+    expect(weather.compareDocumentPosition(commute) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByText(/Broadway/)).toBeInTheDocument()
+    expect(screen.getByText('To JSC')).toBeInTheDocument()
   })
 })

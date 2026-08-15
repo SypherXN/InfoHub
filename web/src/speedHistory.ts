@@ -20,7 +20,7 @@ export type SpeedSeries = { host: string; samples: HistorySample[] }
 export type SpeedChartRow = {
   t: string
   ts: number
-} & Record<string, number | string>
+} & Record<string, number | string | null>
 
 export function mergeSpeedSeries(series: SpeedSeries[]): SpeedChartRow[] {
   const byHour = new Map<number, Record<string, number>>()

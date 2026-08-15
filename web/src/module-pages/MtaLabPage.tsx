@@ -11,7 +11,7 @@ import {
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
 import { backupPhrase, type BackupInfo } from '../backup'
-import { ChartSyncGroup, SyncedTooltip, useSyncedChartProps } from '../SyncedCharts'
+import { ChartSurface, ChartSyncGroup, STATIC_CHART, SyncedCursor, SyncedTooltip, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
 
 export type MtaLabPosition = {
   symbol?: string
@@ -128,11 +128,39 @@ const LANE_APPROACH: Record<string, string> = {
   'ticker-explorer': 'Ticker discovery',
   'reddit-research': 'Reddit / social',
   'options-research': 'Options / mixed research',
+  'odte-index': '0DTE index',
+  'odte-reddit': '0DTE Reddit',
+  '1dte-news': '1DTE news',
+  '1dte-reddit-loose': '1DTE Reddit / loose',
 }
+
+const LANE_ACCENT = [
+  '#5b8cff',
+  '#3ecf8e',
+  '#f0a05a',
+  '#c084fc',
+  '#38bdf8',
+  '#ff7b7b',
+  '#eab308',
+  '#14b8a6',
+  '#818cf8',
+  '#fb7185',
+]
 
 export function laneApproachName(name?: string): string {
   if (!name) return ''
   return LANE_APPROACH[name] || ''
+}
+
+export function isOptionsStyleLane(name?: string): boolean {
+  const n = (name || '').toLowerCase()
+  return n === 'options-research' || n.includes('dte')
+}
+
+export function laneAccent(id?: string | number): string {
+  const n = Number(id)
+  if (!Number.isFinite(n) || n < 1) return LANE_ACCENT[0]
+  return LANE_ACCENT[(Math.trunc(n) - 1) % LANE_ACCENT.length]
 }
 
 export function sortMtaLanes(lanes: MtaLabLane[]): MtaLabLane[] {
@@ -291,12 +319,61 @@ export default function MtaLabPage({ hosts, moduleId = 'mtalab' }: ModulePagePro
               <section className="mta-lanes" style={{ marginTop: 16 }}>
                 <div className="card-title-row">
                   <strong>Lanes</strong>
-                  <span className="muted small">vs buy-and-hold {benchmark}</span>
+                  <span className="muted small">{lanes.length} · vs buy-and-hold {benchmark}</span>
                 </div>
                 <p className="muted small" style={{ margin: '0 0 10px' }}>
-                  Total return is since each lane&apos;s first snapshot. Daily is since the last print before UTC midnight.
-                  Market is SPY over the same dates. Option marks are included in lane equity.
+                  Total, Daily, and vs SPY match the MTA Lab report: first snapshot to last run.
+                  Daily is the last run versus the last print before UTC midnight. Current book
+                  and holdings still use live quotes. Option marks are included in lane equity.
+                  Starting cash can differ (options and DTE lanes start at $5k) — compare % and vs SPY, not dollar P&amp;L.
                 </p>
+                <div className="mta-compare-wrap no-swipe">
+                  <table className="mta-compare">
+                    <thead>
+                      <tr>
+                        <th>Lane</th>
+                        <th>Start</th>
+                        <th>Equity</th>
+                        <th>Total</th>
+                        <th>Daily</th>
+                        <th>vs {data.market?.benchmark_symbol || 'SPY'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lanes.map((lane) => {
+                        const title = String(lane.name || lane.id || 'Lane')
+                        const approach = laneApproachName(lane.name)
+                        const live = lane.lane_role === 'live'
+                        return (
+                          <tr key={String(lane.id || lane.name)} className={live ? 'live' : undefined}>
+                            <td>
+                              <button
+                                type="button"
+                                className="mta-compare-open"
+                                onClick={() => setSelectedKey(laneKey(host.id, lane))}
+                              >
+                                <span className="mta-lane-swatch" style={{ background: laneAccent(lane.id) }} />
+                                <span>
+                                  <strong>{approach || title}</strong>
+                                  <span className="muted small">
+                                    {approach && approach !== title ? ` · ${title}` : ''}
+                                    {lane.lane_role ? ` · ${lane.lane_role}` : ''}
+                                    {lane.status && lane.status !== 'active' ? ` · ${lane.status}` : ''}
+                                  </span>
+                                </span>
+                              </button>
+                            </td>
+                            <td>{fmtUsd(lane.initial_cash_usd)}</td>
+                            <td>{fmtUsd(lane.equity_usd)}</td>
+                            <td className={toneClass(returnTone(lane.total_return_pct))}>{fmtPct(lane.total_return_pct)}</td>
+                            <td className={toneClass(returnTone(lane.daily_return_pct))}>{fmtPct(lane.daily_return_pct)}</td>
+                            <td className={toneClass(returnTone(lane.excess_return_pct))}>{fmtPct(lane.excess_return_pct)}</td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
                 <div className="mta-lane-grid">
                   {lanes.map((lane) => (
                     <LaneCard
@@ -378,7 +455,7 @@ function LaneCard({
     <button
       type="button"
       className={`card mta-lane-card ${live ? 'live' : ''}`}
-      style={{ margin: 0 }}
+      style={{ margin: 0, borderLeftColor: laneAccent(lane.id) }}
       aria-label={`Open ${title}`}
       onClick={onOpen}
     >
@@ -390,7 +467,10 @@ function LaneCard({
         </span>
       </div>
       {approach ? <div className="muted small">{approach}</div> : null}
-      {lane.strategy_version ? <div className="muted small">{lane.strategy_version}</div> : null}
+      <div className="muted small">
+        {lane.plan_version ? `plan ${lane.plan_version}` : lane.strategy_version || ''}
+        {lane.initial_cash_usd != null ? ` · start ${fmtUsd(lane.initial_cash_usd)}` : ''}
+      </div>
       <div className="mta-lane-equity">{fmtUsd(lane.equity_usd)}</div>
       <div className="mta-lane-metrics">
         <ReturnStat label="Total" usd={lane.total_return_usd} pct={lane.total_return_pct} />
@@ -430,10 +510,9 @@ function LaneDetail({
   const positions = [...(lane.positions || [])]
   const reserved = lane.reserved_usd || 0
   const optionsMv = lane.options_mv_usd
-  const emptyHoldings =
-    lane.name === 'options-research'
-      ? 'No simulated positions yet. Equity shares and option lots appear here after paper fills.'
-      : 'No simulated positions yet.'
+  const emptyHoldings = isOptionsStyleLane(lane.name)
+    ? 'No simulated positions yet. Equity shares and option lots appear here after paper fills.'
+    : 'No simulated positions yet.'
   const curve = (lane.curve || []).map((p) => {
     const ts = p.at ? Date.parse(p.at) : NaN
     return {
@@ -632,13 +711,13 @@ function LaneEquityCharts({
   benchmark: string
   benchmarkName: string
 }) {
-  const chartProps = useSyncedChartProps()
+  const { xDomain, defaultIndex } = useChartScrub(curve)
   const useTs = curve.length > 0 && curve.every((p) => typeof p.ts === 'number')
   const timeAxis = () => (
     <XAxis
       dataKey={useTs ? 'ts' : 't'}
       type={useTs ? 'number' : 'category'}
-      domain={useTs ? ['dataMin', 'dataMax'] : undefined}
+      domain={useTs ? (xDomain ?? ['dataMin', 'dataMax']) : undefined}
       stroke="#8b93a7"
       minTickGap={40}
       tick={{ fontSize: 11 }}
@@ -647,45 +726,49 @@ function LaneEquityCharts({
   )
   return (
     <>
-      <div className="card chart-card no-swipe">
+      <div className="card chart-card no-swipe" onMouseDown={suppressChartNativeSelect}>
         <div className="card-title-row"><strong>Equity curve</strong></div>
         {curve.length < 2 ? (
           <p className="muted" style={{ marginBottom: 0 }}>Need at least two snapshots to chart equity.</p>
         ) : (
-          <div className="chart-wrap">
+          <ChartSurface>
             <ResponsiveContainer width="100%" height={220}>
-              <LineChart key={chartProps.syncId || 'solo'} data={curve} {...chartProps}>
+              <LineChart data={curve} {...STATIC_CHART}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
                 {timeAxis()}
                 <YAxis width={56} stroke="#8b93a7" domain={['auto', 'auto']} tickFormatter={(v) => compactUsd(Number(v))} />
+                <SyncedCursor />
                 <SyncedTooltip
+                  defaultIndex={defaultIndex}
                   formatter={(value) => [fmtUsd(typeof value === 'number' ? value : Number(value)), 'Equity']}
                   labelFormatter={(_, payload) => String(payload?.[0]?.payload?.at || '')}
                 />
-                <Line type="monotone" dataKey="equity" stroke="#5b8cff" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="equity" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
-          </div>
+          </ChartSurface>
         )}
       </div>
 
-      <div className="card chart-card no-swipe">
+      <div className="card chart-card no-swipe" onMouseDown={suppressChartNativeSelect}>
         <div className="card-title-row">
           <strong>vs {benchmarkName}</strong>
         </div>
         <p className="muted small" style={{ margin: '0 0 8px' }}>
-          Percent return since this lane&apos;s first snapshot. {benchmark} is buy-and-hold over the same dates.
+          Percent return from this lane&apos;s first snapshot to its last run. {benchmark} is buy-and-hold over the same dates.
         </p>
         {curve.length < 2 ? (
           <p className="muted" style={{ marginBottom: 0 }}>Need at least two snapshots to chart vs the market.</p>
         ) : (
-          <div className="chart-wrap">
+          <ChartSurface>
             <ResponsiveContainer width="100%" height={220}>
-              <LineChart key={`${chartProps.syncId || 'solo'}-vs`} data={curve} {...chartProps}>
+              <LineChart data={curve} {...STATIC_CHART}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
                 {timeAxis()}
                 <YAxis width={48} stroke="#8b93a7" domain={['auto', 'auto']} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} />
+                <SyncedCursor />
                 <SyncedTooltip
+                  defaultIndex={defaultIndex}
                   formatter={(value, name) => [
                     fmtPct(typeof value === 'number' ? value : Number(value)),
                     name === 'marketPct' ? benchmark : 'Lane',
@@ -693,11 +776,11 @@ function LaneEquityCharts({
                   labelFormatter={(_, payload) => String(payload?.[0]?.payload?.at || '')}
                 />
                 <Legend />
-                <Line type="monotone" dataKey="lanePct" name="Lane" stroke="#5b8cff" strokeWidth={2} dot={false} />
-                <Line type="monotone" dataKey="marketPct" name={benchmark} stroke="#ffb446" strokeWidth={2} dot={false} />
+                <Line type="monotone" dataKey="lanePct" name="Lane" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
+                <Line type="monotone" dataKey="marketPct" name={benchmark} stroke="#ffb446" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
-          </div>
+          </ChartSurface>
         )}
       </div>
     </>

@@ -5,6 +5,7 @@ import {
   collectOci,
   formatUsd,
   ociBadge,
+  ociIsPayg,
   pickOci,
   pickOciAll,
   reclaimLabel,
@@ -50,6 +51,7 @@ export default function OciPage({ hosts, onOpenHost, onSelectHost }: ModulePageP
   const data = rolled?.data
   const badge = data ? ociBadge(data, rolled?.quality) : null
   const approx = !!(data?.approximate || data?.cost?.skipped)
+  const payg = ociIsPayg(data)
   const openHost = onOpenHost || onSelectHost
 
   return (
@@ -86,8 +88,8 @@ export default function OciPage({ hosts, onOpenHost, onSelectHost }: ModulePageP
             />
             <Stat
               label="Idle reclaim"
-              value={reclaimLabel(data.reclaim?.worst)}
-              warn={data.reclaim?.worst === 'likely' || data.reclaim?.worst === 'possible'}
+              value={payg ? 'PAYG' : reclaimLabel(data.reclaim?.worst)}
+              warn={!payg && (data.reclaim?.worst === 'likely' || data.reclaim?.worst === 'possible')}
             />
           </div>
           <div className="muted small ts-card-meta">
@@ -119,7 +121,11 @@ export default function OciPage({ hosts, onOpenHost, onSelectHost }: ModulePageP
               </div>
               <div className="muted small">{shapeLine(inst || {})}</div>
               <div className="ts-stats">
-                <Stat label="Reclaim" value={reclaimLabel(risk)} warn={risk === 'likely' || risk === 'possible'} />
+                <Stat
+                  label="Reclaim"
+                  value={payg && risk !== 'stopped' ? 'PAYG' : reclaimLabel(risk)}
+                  warn={!payg && (risk === 'likely' || risk === 'possible')}
+                />
                 <Stat label="CPU p95" value={pct(inst?.reclaim?.cpu_p95)} />
                 <Stat label="RAM p95" value={pct(inst?.reclaim?.memory_p95)} />
                 <Stat label="Net p95" value={pct(inst?.reclaim?.network_percent)} />
@@ -129,7 +135,7 @@ export default function OciPage({ hosts, onOpenHost, onSelectHost }: ModulePageP
               <div className="muted small ts-card-meta">
                 {[
                   view.stale ? `collector ${timeAgo(view.observed_at)}` : timeAgo(view.observed_at),
-                  inst?.reclaim?.payg_exempt ? 'PAYG usually exempt' : '',
+                  payg ? 'Idle reclaim does not apply' : '',
                 ]
                   .filter(Boolean)
                   .join(' · ')}

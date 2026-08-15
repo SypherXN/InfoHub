@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import App from './App'
 
@@ -86,5 +86,24 @@ describe('touchscreen shell', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'demo-host' }))
     fireEvent.click(screen.getByRole('tab', { name: 'HomeBot' }))
     expect(await screen.findByRole('heading', { name: 'HomeBot' })).toBeInTheDocument()
+  })
+
+  it('does not refetch the dashboard when switching device tabs', async () => {
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    const dashboardCalls = () =>
+      vi.mocked(fetch).mock.calls.filter(([input]) => {
+        const url = String(input)
+        return url.includes('/dashboard') && !url.includes('/stream')
+      }).length
+    await waitFor(() => expect(dashboardCalls()).toBeGreaterThan(0))
+    const before = dashboardCalls()
+    fireEvent.click(screen.getByRole('tab', { name: 'demo-host' }))
+    expect(await screen.findByRole('heading', { name: 'System' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'other-host' }))
+    expect(await screen.findByText('3%')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
+    expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
+    expect(dashboardCalls()).toBe(before)
   })
 })

@@ -20,7 +20,7 @@ import {
   mergeSpeedSeries,
   type SpeedChartRow,
 } from '../speedHistory'
-import { ChartSyncGroup, SyncedTooltip, useSyncedChartProps } from '../SyncedCharts'
+import { ChartSurface, ChartSyncGroup, STATIC_CHART, SyncedCursor, SyncedTooltip, breakKeyedChartGaps, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
 
 type SpeedData = {
   mode?: string
@@ -152,28 +152,36 @@ function SpeedChart({
   hosts: string[]
   unit: string
 }) {
-  const chartProps = useSyncedChartProps()
+  const plotted = useMemo(() => breakKeyedChartGaps(data), [data])
+  const { xDomain, defaultIndex } = useChartScrub(plotted)
   return (
-    <div className="card chart-card no-swipe">
+    <div className="card chart-card no-swipe" onMouseDown={suppressChartNativeSelect}>
       <div className="card-title-row"><strong>{title}</strong></div>
-      <div className="chart-wrap">
+      <ChartSurface>
         {data.length === 0 ? (
           <div className="muted">History starts with the next hourly sample</div>
         ) : (
           <ResponsiveContainer width="100%" height={220}>
-            <LineChart key={chartProps.syncId || 'solo'} data={data} {...chartProps}>
+            <LineChart data={plotted} {...STATIC_CHART}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
               <XAxis
                 dataKey="ts"
                 type="number"
-                domain={['dataMin', 'dataMax']}
+                domain={xDomain ?? ['dataMin', 'dataMax']}
                 stroke="#8b93a7"
                 minTickGap={40}
                 tick={{ fontSize: 11 }}
                 tickFormatter={(v) => formatSpeedTick(v)}
               />
               <YAxis width={48} stroke="#8b93a7" domain={['auto', 'auto']} />
-              <SyncedTooltip formatter={(value) => [`${Number(value).toFixed(1)} ${unit}`, '']} />
+              <SyncedCursor />
+              <SyncedTooltip
+                defaultIndex={defaultIndex}
+                formatter={(value) => {
+                  if (value == null || value === '') return ['—', '']
+                  return [`${Number(value).toFixed(1)} ${unit}`, '']
+                }}
+              />
               {hosts.length > 1 && <Legend />}
               {hosts.map((name, i) => (
                 <Line
@@ -184,13 +192,15 @@ function SpeedChart({
                   stroke={hostChartColor(i)}
                   strokeWidth={2}
                   dot={{ r: 3 }}
-                  connectNulls
+                  activeDot={false}
+                  isAnimationActive={false}
+                  connectNulls={false}
                 />
               ))}
             </LineChart>
           </ResponsiveContainer>
         )}
-      </div>
+      </ChartSurface>
     </div>
   )
 }

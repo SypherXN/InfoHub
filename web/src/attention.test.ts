@@ -234,7 +234,7 @@ describe('collectAttention', () => {
     ).toEqual([])
   })
 
-  it('flags OCI billed spend, stopped instances, reclaim-shaped idle, and cap breaches', () => {
+  it('flags OCI billed spend, stopped instances, and cap breaches', () => {
     const items = collectAttention([
       host({
         id: 'rt',
@@ -267,12 +267,34 @@ describe('collectAttention', () => {
       expect.arrayContaining([
         'OCI billed $1.25 this month',
         'OCI homebot stopped',
-        'OCI rusttools-a1 reclaim likely',
         'OCI over cap: Ampere OCPU 4/2',
       ]),
     )
-    expect(items.find((i) => i.title.includes('reclaim likely'))?.detail).toBe('PAYG usually exempt')
+    expect(titles.some((t) => t.includes('reclaim'))).toBe(false)
     expect(items.find((i) => i.title.includes('billed'))?.tone).toBe('error')
+  })
+
+  it('flags idle reclaim only on Always Free tenancies', () => {
+    const items = collectAttention([
+      host({
+        id: 'rt',
+        hostname: 'rusttools-a1',
+        modules: [{ id: 'oci', enabled: true }],
+        module_data: {
+          oci: view({
+            payg: false,
+            instances: [
+              {
+                name: 'rusttools-a1',
+                state: 'RUNNING',
+                reclaim: { risk: 'likely', payg_exempt: false },
+              },
+            ],
+          }),
+        },
+      }),
+    ])
+    expect(items.map((i) => i.title)).toContain('OCI rusttools-a1 reclaim likely')
   })
 
   it('flags a UPS on battery from the PowerPanel module', () => {

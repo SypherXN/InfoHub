@@ -140,7 +140,7 @@ class EquityAndReturns(unittest.TestCase):
         spy(self.conn, self.yesterday, 520.0)
         self.conn.execute("INSERT INTO simulated_cash (lane_id, cash_usd) VALUES (1, 1100)")
         returns = lane_returns(
-            self.conn, 1, equity=1100.0, initial_cash=1000.0, now=self.now
+            self.conn, 1, equity=9999.0, initial_cash=1000.0, now=self.now
         )
         self.assertAlmostEqual(returns["total_return_pct"] or 0, 10.0, places=3)
         self.assertAlmostEqual(returns["total_return_usd"] or 0, 100.0, places=2)
@@ -148,18 +148,47 @@ class EquityAndReturns(unittest.TestCase):
         self.assertAlmostEqual(returns["excess_return_pct"] or 0, 6.0, places=3)
 
     def test_daily_return_from_prior_close(self):
+        today = "2026-08-13T17:00:00+00:00"
         snapshot(self.conn, 1, self.start, 1000.0)
         snapshot(self.conn, 1, self.yesterday, 1100.0)
+        snapshot(self.conn, 1, today, 1111.0)
         spy(self.conn, self.start, 500.0)
         spy(self.conn, self.yesterday, 520.0)
-        spy(self.conn, "2026-08-13T17:00:00+00:00", 530.4)
+        spy(self.conn, today, 530.4)
         returns = lane_returns(
-            self.conn, 1, equity=1111.0, initial_cash=1000.0, now=self.now
+            self.conn, 1, equity=1500.0, initial_cash=1000.0, now=self.now
         )
         self.assertAlmostEqual(returns["daily_return_usd"] or 0, 11.0, places=2)
         self.assertAlmostEqual(returns["daily_return_pct"] or 0, 1.0, places=3)
         self.assertAlmostEqual(returns["daily_market_return_pct"] or 0, 2.0, places=3)
         self.assertAlmostEqual(returns["daily_excess_return_pct"] or 0, -1.0, places=3)
+        self.assertAlmostEqual(returns["total_return_pct"] or 0, 11.1, places=3)
+
+    def test_returns_ignore_live_marks_after_last_run(self):
+        snapshot(self.conn, 1, self.start, 1000.0)
+        snapshot(self.conn, 1, self.yesterday, 1000.3)
+        spy(self.conn, self.start, 777.99)
+        spy(self.conn, self.yesterday, 778.48)
+        spy(self.conn, "2026-08-13T17:00:00+00:00", 776.34)
+        self.conn.execute("INSERT INTO simulated_cash (lane_id, cash_usd) VALUES (1, 500)")
+        self.conn.execute(
+            "INSERT INTO simulated_positions (lane_id, symbol, quantity, avg_cost) VALUES (1, 'AMD', 1, 500)"
+        )
+        self.conn.execute("INSERT INTO quote_cache (symbol, price_usd) VALUES ('AMD', 514.39)")
+        returns = lane_returns(
+            self.conn, 1, equity=1014.39, initial_cash=1000.0, now=self.now
+        )
+        self.assertAlmostEqual(returns["total_return_usd"] or 0, 0.3, places=2)
+        self.assertAlmostEqual(returns["total_return_pct"] or 0, 0.03, places=2)
+
+    def test_one_snapshot_matches_mta_empty_window(self):
+        snapshot(self.conn, 1, self.start, 1000.0)
+        spy(self.conn, self.start, 500.0)
+        returns = lane_returns(
+            self.conn, 1, equity=1100.0, initial_cash=1000.0, now=self.now
+        )
+        self.assertIsNone(returns["total_return_pct"])
+        self.assertIsNone(returns["market_return_pct"])
 
     def test_collect_enriches_each_lane(self):
         snapshot(self.conn, 1, self.start, 1000.0)
@@ -265,6 +294,39 @@ class EquityAndReturns(unittest.TestCase):
             {"id": 1, "lane_role": "shadow"},
         ]
         self.assertEqual([lane["id"] for lane in sort_lanes(lanes)], [3, 1, 2])
+
+    def test_collects_ten_active_lanes(self):
+        self.conn.execute("DELETE FROM simulation_lanes")
+        names = [
+            "primary",
+            "technical-trend",
+            "news-event",
+            "ticker-explorer",
+            "reddit-research",
+            "options-research",
+            "odte-index",
+            "odte-reddit",
+            "1dte-news",
+            "1dte-reddit-loose",
+        ]
+        for i, name in enumerate(names, start=1):
+            cash = 5000 if i >= 6 else 1000
+            self.conn.execute(
+                """
+                INSERT INTO simulation_lanes
+                (id, name, strategy_version, plan_version, lane_role, status, initial_cash_usd)
+                VALUES (?, ?, 's1', ?, 'research', 'active', ?)
+                """,
+                (i, name, f"v{i}", cash),
+            )
+            self.conn.execute(
+                "INSERT INTO simulated_cash (lane_id, cash_usd) VALUES (?, ?)",
+                (i, cash),
+            )
+        data = collect(self.conn, 24, now=self.now)
+        self.assertEqual([lane["name"] for lane in data["lanes"]], names)
+        self.assertEqual(data["lanes"][6]["initial_cash_usd"], 5000.0)
+        self.assertEqual(data["lanes"][6]["plan_version"], "v7")
 
 
 if __name__ == "__main__":

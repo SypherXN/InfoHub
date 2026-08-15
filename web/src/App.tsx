@@ -32,11 +32,11 @@ export default function App() {
       const dash = await client.dashboard()
       setDashboard(dash)
       setError(null)
-      if (!selectedHostId && dash.hosts[0]) setSelectedHostId(dash.hosts[0].id)
+      setSelectedHostId((id) => id || dash.hosts[0]?.id || null)
     } catch (e) {
       setError(String(e))
     }
-  }, [token, selectedHostId])
+  }, [token])
 
   useEffect(() => {
     void refresh()
@@ -94,6 +94,10 @@ export default function App() {
   }, [token, refresh])
 
   const pages = useMemo(() => buildNavPages(dashboard?.hosts || []), [dashboard])
+  const pagesRef = useRef(pages)
+  pagesRef.current = pages
+  const pageIdRef = useRef(pageId)
+  pageIdRef.current = pageId
 
   const pageIndex = Math.max(
     0,
@@ -119,11 +123,13 @@ export default function App() {
     }
   }, [pageId])
 
-  const go = (delta: number) => {
-    const next = Math.min(pages.length - 1, Math.max(0, pageIndex + delta))
-    const id = pages[next]?.id
+  const go = useCallback((delta: number) => {
+    const list = pagesRef.current
+    const idx = Math.max(0, list.findIndex((p) => p.id === pageIdRef.current))
+    const next = Math.min(list.length - 1, Math.max(0, idx + delta))
+    const id = list[next]?.id
     if (id) setPageId(id)
-  }
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,7 +142,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [go])
 
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.changedTouches[0]

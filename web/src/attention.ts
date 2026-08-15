@@ -3,7 +3,7 @@ import type { BackupInfo } from './backup'
 import { metricNumber, hostState, timeAgo } from './format'
 import { failedServiceNames, hostServices } from './services'
 import { hostIPChanges, ipChangeIsRecent } from './ipChange'
-import { asOciData, collectOci, formatUsd, pickOciAll, reclaimLabel } from './oci'
+import { asOciData, collectOci, formatUsd, ociIsPayg, pickOciAll, reclaimLabel } from './oci'
 
 export type AttentionItem = {
   id: string
@@ -132,12 +132,12 @@ function ociAttention(hosts: HostSummary[]): AttentionItem[] {
         })
         continue
       }
+      if (ociIsPayg(local) || inst.reclaim?.payg_exempt) continue
       if (inst.reclaim?.risk === 'likely' || (inst.reclaim?.risk === 'possible' && !local.approximate)) {
         items.push({
           id: `${host.id}:oci:reclaim:${inst.name || inst.ocid}`,
           tone: 'warn',
           title: `OCI ${inst.name || 'instance'} ${reclaimLabel(inst.reclaim.risk)}`,
-          detail: inst.reclaim.payg_exempt ? 'PAYG usually exempt' : undefined,
           hostId: host.id,
         })
       }

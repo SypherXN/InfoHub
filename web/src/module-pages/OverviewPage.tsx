@@ -2,6 +2,7 @@ import type { ModulePageProps } from './registry'
 import { collectAttention, type AttentionItem } from '../attention'
 import { metricNumber, timeAgo, hostState, formatUptime, hostOSLabel } from '../format'
 import { WeatherCard } from './WeatherPage'
+import { CommuteCard } from './CommutePage'
 import { failedServiceNames, hostServices, servicesBadge } from '../services'
 import { loadStat, swapStat } from '../hostPressure'
 import { hostIPChanges, ipChangeIsRecent } from '../ipChange'
@@ -14,7 +15,10 @@ export default function OverviewPage({ hosts, onSelectHost, onOpenHost, dashboar
         <p className="muted">Tap a host for details</p>
       </header>
       <AttentionCard hosts={hosts} backup={dashboard?.backup} onOpenHost={onOpenHost || onSelectHost} />
-      <WeatherCard hosts={hosts} />
+      <div className="overview-local">
+        <WeatherCard hosts={hosts} />
+        <CommuteCard hosts={hosts} />
+      </div>
       <div className="card-grid">
         {hosts.length === 0 && <div className="card empty">No hosts enrolled yet</div>}
         {hosts.map((h) => {
@@ -57,7 +61,7 @@ export default function OverviewPage({ hosts, onSelectHost, onOpenHost, dashboar
                 <Stat label="CPU" value={cpu != null ? `${cpu.toFixed(0)}%` : '—'} />
                 <Stat label="RAM" value={mem != null ? `${mem.toFixed(0)}%` : '—'} />
                 <Stat label="Disk" value={disk != null ? `${disk.toFixed(0)}%` : '—'} />
-                <Stat label="Temp" value={temp != null ? `${temp.toFixed(0)}°C` : '—'} />
+                {temp != null && <Stat label="Temp" value={`${temp.toFixed(0)}°C`} />}
                 {swap && <Stat label={swap.label} value={swap.value} warn={swap.warn} />}
                 {load && <Stat label={load.label} value={load.value} warn={load.warn} />}
               </div>

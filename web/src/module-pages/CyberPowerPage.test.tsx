@@ -131,6 +131,7 @@ describe('CyberPowerPage', () => {
     const hardware = screen.getByText('Hardware Information')
     expect(charts.compareDocumentPosition(hardware) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(charts.closest('[data-chart-sync]')?.getAttribute('data-chart-sync')).toMatch(/^ups-/)
+    expect(charts.closest('[data-chart-sync]')?.className).toMatch(/chart-grid-5/)
     expect(hardware.closest('[data-chart-sync]')).toBeNull()
     expect(screen.queryByText(/BHPPY/)).not.toBeInTheDocument()
   })

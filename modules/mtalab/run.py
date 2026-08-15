@@ -118,6 +118,7 @@ BENCHMARK_NAMES = {
     "DIA": "Dow Jones (DIA)",
 }
 LANE_ROLE_ORDER = {"live": 0, "shadow": 1, "research": 2}
+LANE_LIMIT = 24
 CURVE_POINTS = 32
 EQUITY_LIMIT = 16
 OPTION_LIMIT = 16
@@ -514,6 +515,16 @@ def equity_for_lane(conn: sqlite3.Connection, lane_id: int) -> float | None:
     return snap[1] if snap else None
 
 
+def snapshot_count(conn: sqlite3.Connection, lane_id: int) -> int:
+    if not table_exists(conn, "portfolio_snapshots"):
+        return 0
+    row = conn.execute(
+        "SELECT COUNT(*) AS c FROM portfolio_snapshots WHERE lane_id = ?",
+        (lane_id,),
+    ).fetchone()
+    return int(row["c"] if row else 0)
+
+
 def utc_day_start(now: datetime) -> str:
     return now.astimezone(timezone.utc).date().isoformat() + "T00:00:00Z"
 
@@ -527,27 +538,36 @@ def lane_returns(
     now: datetime,
     benchmark: str = DEFAULT_BENCHMARK,
 ) -> dict[str, float | None]:
-    """Total return since first snapshot; daily since last snapshot before UTC midnight.
+    """Match MTA-Lab lane_market_window: first snapshot → last snapshot.
 
-    Market comparison is buy-and-hold SPY over the same timestamps (MTA-Lab
-    lane_market_window / GET /api/dashboard/lanes/compare).
+    Live quote marks update current book (equity_usd / holdings) but not these
+    percentages. Daily is last snapshot before UTC midnight → last snapshot.
+    MTA compare needs two snapshots; until then returns are empty.
     """
-    end_at = now.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    del equity, initial_cash  # current book / start cash are not the report window
     first = snapshot_equity(conn, lane_id, newest=False)
     last = snapshot_equity(conn, lane_id, newest=True)
-    start_eq = first[1] if first else initial_cash
-    start_at = first[0] if first else None
-    end_eq = equity if equity is not None else (last[1] if last else None)
-    if last and last[0] > end_at:
-        end_at = last[0]
-    total_end_at = end_at if start_at else None
+    empty = {
+        "total_return_usd": None,
+        "total_return_pct": None,
+        "market_return_pct": None,
+        "excess_return_pct": None,
+        "daily_return_usd": None,
+        "daily_return_pct": None,
+        "daily_market_return_pct": None,
+        "daily_excess_return_pct": None,
+    }
+    if snapshot_count(conn, lane_id) < 2 or first is None or last is None:
+        return empty
 
+    start_eq, start_at = first[1], first[0]
+    end_eq, end_at = last[1], last[0]
     total = window_vs_market(
         conn,
         start_equity=start_eq,
         end_equity=end_eq,
         start_at=start_at,
-        end_at=total_end_at,
+        end_at=end_at,
         benchmark=benchmark,
     )
 
@@ -555,16 +575,14 @@ def lane_returns(
     prior = snapshot_before(conn, lane_id, day_start)
     if prior:
         daily_start_eq, daily_start_at = prior[1], prior[0]
-    elif first:
-        daily_start_eq, daily_start_at = first[1], first[0]
     else:
-        daily_start_eq, daily_start_at = None, None
+        daily_start_eq, daily_start_at = start_eq, start_at
     daily = window_vs_market(
         conn,
         start_equity=daily_start_eq,
         end_equity=end_eq,
         start_at=daily_start_at,
-        end_at=end_at if daily_start_at else None,
+        end_at=end_at,
         benchmark=benchmark,
     )
 
@@ -618,8 +636,9 @@ def collect(
             FROM simulation_lanes
             WHERE status != 'archived'
             ORDER BY id
-            LIMIT 12
-            """
+            LIMIT ?
+            """,
+            (LANE_LIMIT,),
         ):
             initial_cash = float(row["initial_cash_usd"]) if row["initial_cash_usd"] is not None else None
             book = lane_book(conn, int(row["id"]), quotes, today=now.date())

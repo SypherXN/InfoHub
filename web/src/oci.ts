@@ -211,6 +211,10 @@ export function capLine(row?: OciCapRow | null): string {
   return `${used}/${cap}${unit}`
 }
 
+export function ociIsPayg(data?: { payg?: boolean; reclaim?: { payg_exempt?: boolean } } | null): boolean {
+  return !!(data?.payg || data?.reclaim?.payg_exempt)
+}
+
 export function reclaimLabel(risk?: OciReclaimRisk | string | null): string {
   switch (risk) {
     case 'likely':

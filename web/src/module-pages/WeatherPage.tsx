@@ -96,7 +96,7 @@ function windLine(day: WeatherDay | undefined, windUnit: string, currentDir?: st
   if (high != null && low != null && !Number.isNaN(high) && !Number.isNaN(low)) {
     const hi = Math.round(Number(high))
     const lo = Math.round(Number(low))
-    speeds = hi === lo ? fmtSpeed(hi, windUnit) : `${hi} / ${lo} ${windUnit}`
+    speeds = hi === lo ? fmtSpeed(hi, windUnit) : `${hi}/${lo} ${windUnit}`
   } else if (currentSpeed != null) {
     speeds = fmtSpeed(Number(currentSpeed), windUnit)
   } else if (high != null) {
@@ -112,19 +112,17 @@ function rainLine(day: WeatherDay | undefined, currentChance?: number | null): s
   if (high != null && low != null && !Number.isNaN(Number(high)) && !Number.isNaN(Number(low))) {
     const hi = Math.round(Number(high))
     const lo = Math.round(Number(low))
-    return hi === lo ? `${hi}%` : `${hi}% / ${lo}%`
+    return hi === lo ? `${hi}%` : `${hi}%/${lo}%`
   }
   const n = high ?? currentChance
   if (n == null || Number.isNaN(Number(n))) return '—'
   return `${Math.round(Number(n))}%`
 }
 
-function uvLine(day: WeatherDay | undefined, currentUv?: number | null, currentCat?: string | null): string {
+function uvParts(day: WeatherDay | undefined, currentUv?: number | null, currentCat?: string | null): { value: string; category: string | null } {
   const uv = currentUv ?? day?.uv_index_max
-  if (uv == null) return '—'
-  const n = Number(uv).toFixed(0)
-  const cat = currentCat || day?.uv_category
-  return cat ? `${n} ${cat}` : n
+  if (uv == null) return { value: '—', category: null }
+  return { value: Number(uv).toFixed(0), category: currentCat || day?.uv_category || null }
 }
 
 function aqiTone(category?: string | null): 'ok' | 'warn' | 'error' {
@@ -172,8 +170,9 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
   const tone = view.quality === 'ok' && !view.stale ? 'ok' : 'warn'
   const headline = isToday ? cur?.summary || day?.summary || '—' : day?.summary || '—'
   const headlineTemp = isToday ? fmtTemp(cur?.temperature, unit) : fmtTemp(day?.high, unit)
+  const uv = uvParts(day, isToday ? cur?.uv_index : undefined, isToday ? cur?.uv_category : undefined)
   return (
-    <div className={`card ${view.stale ? 'stale' : ''}`} style={{ marginBottom: 12 }}>
+    <div className={`card weather-card ${view.stale ? 'stale' : ''}`}>
       <div className="card-title-row">
         <strong>{data.label || 'Weather'}</strong>
         {days.length > 1 && (
@@ -211,7 +210,7 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
           ))}
         </ul>
       )}
-      <div className="summary-strip" style={{ marginTop: 12 }}>
+      <div className="summary-strip weather-strip" style={{ marginTop: 12 }}>
         <div>
           <div className="muted small">{headline}</div>
           <div className="big">{headlineTemp}</div>
@@ -220,7 +219,7 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
           <div className="muted small">High / Low</div>
           <div className="big">
             {day?.high != null || day?.low != null
-              ? `${fmtTemp(day?.high, unit)} / ${fmtTemp(day?.low, unit)}`
+              ? `${fmtTemp(day?.high, unit)}/${fmtTemp(day?.low, unit)}`
               : '—'}
           </div>
         </div>
@@ -236,7 +235,8 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
         </div>
         <div>
           <div className="muted small">UV</div>
-          <div className="big">{uvLine(day, isToday ? cur?.uv_index : undefined, isToday ? cur?.uv_category : undefined)}</div>
+          <div className="big">{uv.value}</div>
+          {uv.category && <div className="muted small">{uv.category}</div>}
         </div>
         {isToday && (
           <div>

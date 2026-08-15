@@ -150,6 +150,25 @@ button, input, select { font: inherit; }
   gap: 12px;
 }
 
+.overview-local {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 12px;
+  align-items: stretch;
+}
+.overview-local:empty {
+  display: none;
+}
+.overview-local > .card {
+  min-width: 0;
+  margin: 0;
+  height: 100%;
+}
+.overview-local > .card:only-child {
+  grid-column: 1 / -1;
+}
+
 .card {
   background: rgba(255,255,255,0.04);
   border: 1px solid rgba(255,255,255,0.08);
@@ -240,8 +259,12 @@ button.card { cursor: pointer; width: 100%; }
 
 .mta-lane-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+.mta-lane-card {
+  border-left-width: 4px;
 }
 .mta-lane-card.live {
   border-color: rgba(62, 207, 142, 0.45);
@@ -253,7 +276,7 @@ button.card { cursor: pointer; width: 100%; }
   justify-content: flex-end;
 }
 .mta-lane-equity {
-  font-size: 1.55rem;
+  font-size: 1.35rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   margin: 8px 0 12px;
@@ -262,6 +285,57 @@ button.card { cursor: pointer; width: 100%; }
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+.mta-compare-wrap {
+  overflow-x: auto;
+  margin: 0 -4px 0;
+  padding: 0 4px;
+}
+.mta-compare {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.mta-compare th,
+.mta-compare td {
+  padding: 8px 10px 8px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.mta-compare th:not(:first-child),
+.mta-compare td:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.mta-compare thead th {
+  color: #8b93a7;
+  font-weight: 500;
+  font-size: 0.78rem;
+}
+.mta-compare tr.live td {
+  background: rgba(62, 207, 142, 0.06);
+}
+.mta-compare-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+}
+.mta-lane-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 .mta-return .stat-value {
   font-size: 1.05rem;
@@ -309,6 +383,34 @@ button.card { cursor: pointer; width: 100%; }
   display: flex;
   gap: 24px;
   flex-wrap: wrap;
+}
+.weather-card .card-title-row {
+  flex-wrap: nowrap;
+}
+.weather-card .card-title-row strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.weather-card .day-label {
+  min-width: 4.8rem;
+}
+.weather-strip {
+  gap: 10px 14px;
+  align-items: flex-start;
+}
+.weather-strip > div {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.weather-strip .big,
+.weather-strip .muted.small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 
 .status-list {
@@ -411,8 +513,69 @@ button.card { cursor: pointer; width: 100%; }
   gap: 12px;
   margin-top: 12px;
 }
-.chart-wrap { margin-top: 8px; }
-.chart-sync-group .chart-wrap { cursor: pointer; }
+.chart-grid-rows.chart-grid-1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+.chart-grid-rows.chart-grid-2,
+.chart-grid-rows.chart-grid-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.chart-grid-rows.chart-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.chart-grid-rows.chart-grid-5 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.chart-grid-rows.chart-grid-5 > .chart-card:nth-child(-n+3) {
+  grid-column: span 2;
+}
+.chart-grid-rows.chart-grid-5 > .chart-card:nth-child(n+4) {
+  grid-column: span 3;
+}
+.chart-grid-rows.chart-grid-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.chart-wrap { margin-top: 8px; position: relative; }
+.chart-sync-group .chart-wrap { cursor: crosshair; }
+.chart-wrap,
+.chart-wrap .recharts-wrapper {
+  touch-action: none;
+}
+.chart-scrub {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  touch-action: none;
+  cursor: crosshair;
+}
+.recharts-tooltip-wrapper {
+  pointer-events: none;
+}
+.chart-card,
+.chart-wrap,
+.chart-sync-group {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.chart-wrap svg,
+.recharts-wrapper,
+.recharts-surface,
+.recharts-layer {
+  outline: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.chart-wrap *:focus,
+.chart-wrap *:focus-visible {
+  outline: none;
+}
+.chart-card ::selection,
+.chart-wrap ::selection {
+  background: transparent;
+}
 .mta-chart-sync {
   display: flex;
   flex-direction: column;

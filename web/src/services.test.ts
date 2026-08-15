@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HostSummary } from './api'
-import { failedServiceNames, hostServices, servicesBadge } from './services'
+import { failedServiceNames, hostServices, servicesBadge, servicesVisible } from './services'
 
 const host: HostSummary = {
   id: 'h',
@@ -35,6 +35,16 @@ describe('hostServices', () => {
       ...host,
       latest: { _state: { services: { ok: false, pending_reboot: true, units: [] } } },
     }
+    expect(servicesVisible(hostServices(h))).toBe(true)
     expect(servicesBadge(hostServices(h))).toEqual({ label: 'Reboot pending', tone: 'warn' })
+  })
+
+  it('hides empty services with no units and no reboot', () => {
+    const h: HostSummary = {
+      ...host,
+      latest: { _state: { services: { ok: true, failed_count: 0, watched_count: 0, pending_reboot: false, units: [] } } },
+    }
+    expect(servicesVisible(hostServices(h))).toBe(false)
+    expect(servicesBadge(hostServices(h))).toBeNull()
   })
 })

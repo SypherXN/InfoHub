@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { client, type HistorySample, type HostSummary, type ModuleDataView } from '../api'
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
-import { ChartSyncGroup, SimpleChartCard, historyChartPoint, type SimpleChartPoint } from '../SyncedCharts'
+import { ChartSyncGroup, SimpleChartCard, chartGridClass, historyChartPoint, type SimpleChartPoint } from '../SyncedCharts'
 
 type ProblemBucket = {
   times?: string
@@ -229,11 +229,20 @@ function HostUpsPanel({ host, view }: { host: HostSummary; view: ModuleDataView 
   const onBattery = !!status?.on_battery
   const tone = view.quality === 'ok' && !view.stale ? 'ok' : 'warn'
   const rating = powerRating(data.ident)
-  const batteryChart = chartPoints(batteryHist, data.series?.battery_percent)
-  const voltChart = chartPoints(voltHist, data.series?.output_voltage)
-  const loadChart = chartPoints(loadHist)
-  const wattsChart = chartPoints(wattsHist)
-  const runtimeChart = chartPoints(runtimeHist, data.series?.runtime_minutes)
+  const batteryChart = useMemo(
+    () => chartPoints(batteryHist, data.series?.battery_percent),
+    [batteryHist, data.series?.battery_percent],
+  )
+  const voltChart = useMemo(
+    () => chartPoints(voltHist, data.series?.output_voltage),
+    [voltHist, data.series?.output_voltage],
+  )
+  const loadChart = useMemo(() => chartPoints(loadHist), [loadHist])
+  const wattsChart = useMemo(() => chartPoints(wattsHist), [wattsHist])
+  const runtimeChart = useMemo(
+    () => chartPoints(runtimeHist, data.series?.runtime_minutes),
+    [runtimeHist, data.series?.runtime_minutes],
+  )
   const events = (data.events || []).filter((ev) => !isNoisyUpsEvent(ev))
 
   return (
@@ -309,7 +318,7 @@ function HostUpsPanel({ host, view }: { host: HostSummary; view: ModuleDataView 
         {view.error && <p className="error" style={{ marginTop: 12 }}>{view.error}</p>}
       </div>
 
-      <ChartSyncGroup id={`ups-${host.id}`}>
+      <ChartSyncGroup id={`ups-${host.id}`} className={chartGridClass(5)}>
         <SimpleChartCard title={`Battery % (${batteryChart.window})`} data={batteryChart.data} color="#3ecf8e" domain={[0, 100]} unit="%" minPoints={2} />
         <SimpleChartCard title={`Output V (${voltChart.window})`} data={voltChart.data} color="#5b8cff" domain={['auto', 'auto']} unit="V" minPoints={2} />
         <SimpleChartCard title={`Load % (${loadChart.window})`} data={loadChart.data} color="#f0a05a" domain={[0, 100]} unit="%" minPoints={2} />

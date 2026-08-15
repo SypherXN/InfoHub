@@ -21,7 +21,7 @@ Or set `MTALAB_DATABASE_PATH` / `MTA_DATABASE_PATH` (passed through by the agent
 
 ## What it collects
 
-Per-lane marked equity (stocks + option lots), holdings, reserved CSP cash, total/daily return vs buy-and-hold SPY, equity curves, run totals, open alerts, freshness, and a simple intervention heuristic — all via read-only SQLite.
+All active simulation lanes (equity, options-research, and the 0DTE/1DTE experiments), marked equity (stocks + option lots), holdings, reserved CSP cash, total/daily return vs buy-and-hold SPY using the same first-snapshot → last-run window as MTA Lab's lane compare report, equity curves, run totals, open alerts, freshness, and a simple intervention heuristic — all via read-only SQLite. Starting cash can differ across lanes; compare Lane % and vs SPY, not dollar P&L.
 
 ## Dry-run
 

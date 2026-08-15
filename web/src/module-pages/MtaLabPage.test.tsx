@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { HostSummary } from '../api'
-import MtaLabPage, { fmtPct, fmtUsdSigned, sortMtaLanes } from './MtaLabPage'
+import MtaLabPage, { fmtPct, fmtUsdSigned, isOptionsStyleLane, laneApproachName, sortMtaLanes } from './MtaLabPage'
 import type { ModulePageProps } from './registry'
 
 function host(over: Partial<HostSummary> & Pick<HostSummary, 'id' | 'hostname'>): HostSummary {
@@ -120,17 +120,20 @@ describe('MTA Lab lane display', () => {
     })
     render(<MtaLabPage {...pageProps([homebot])} />)
     expect(screen.getAllByText('Primary').length).toBeGreaterThan(0)
-    expect(screen.getByText('Challenger')).toBeTruthy()
+    expect(screen.getAllByText('Challenger').length).toBeGreaterThan(0)
     expect(screen.getAllByText('$1,100.00').length).toBeGreaterThan(0)
-    expect(screen.getByText('$980.00')).toBeTruthy()
+    expect(screen.getAllByText('$980.00').length).toBeGreaterThan(0)
     expect(screen.getAllByText('+10.00%').length).toBeGreaterThan(0)
     expect(screen.getAllByText('+6.00%').length).toBeGreaterThan(0)
     expect(screen.getByText('+$100.00')).toBeTruthy()
     expect(screen.getAllByText('SPY +4.00%').length).toBe(2)
-    expect(screen.getByText('vs buy-and-hold S&P 500 (SPY)')).toBeTruthy()
-    expect(screen.getByText(/Daily is since the last print/)).toBeTruthy()
+    expect(screen.getByText(/vs buy-and-hold S&P 500 \(SPY\)/)).toBeTruthy()
+    expect(screen.getByText(/first snapshot to last run/)).toBeTruthy()
+    expect(screen.getByText(/Starting cash can differ/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Open Primary' })).toBeTruthy()
     expect(screen.getByText('1 holding · tap for detail')).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Lane' })).toBeTruthy()
+    expect(screen.getAllByText('$1,100.00').length).toBeGreaterThan(1)
   })
 
   it('opens lane detail with holdings and charts, then returns', () => {
@@ -224,7 +227,7 @@ describe('MTA Lab lane display', () => {
       module_data: { mtalab: view },
     })
     render(<MtaLabPage {...pageProps([homebot])} />)
-    expect(screen.getByText('Options / mixed research')).toBeTruthy()
+    expect(screen.getAllByText('Options / mixed research').length).toBeGreaterThan(0)
     expect(screen.getByText('2 holdings · 2 options · tap for detail')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Open options-research' }))
     expect(screen.getByRole('heading', { name: 'options-research' })).toBeTruthy()
@@ -233,6 +236,61 @@ describe('MTA Lab lane display', () => {
     expect(screen.getByText(/Put · short · −1 ct · avg \$3\.00 prem · last \$2\.00 prem · -\$200\.00/)).toBeTruthy()
     expect(screen.getByText('Reserved')).toBeTruthy()
     expect(screen.getByText('Options MV $100.00')).toBeTruthy()
+  })
+
+  it('labels DTE and options lanes like the MTA dashboard and lists all ten', () => {
+    expect(laneApproachName('odte-index')).toBe('0DTE index')
+    expect(laneApproachName('odte-reddit')).toBe('0DTE Reddit')
+    expect(laneApproachName('1dte-news')).toBe('1DTE news')
+    expect(laneApproachName('1dte-reddit-loose')).toBe('1DTE Reddit / loose')
+    expect(isOptionsStyleLane('options-research')).toBe(true)
+    expect(isOptionsStyleLane('odte-index')).toBe(true)
+    expect(isOptionsStyleLane('1dte-reddit-loose')).toBe(true)
+    expect(isOptionsStyleLane('primary')).toBe(false)
+
+    const names = [
+      'primary',
+      'technical-trend',
+      'news-event',
+      'ticker-explorer',
+      'reddit-research',
+      'options-research',
+      'odte-index',
+      'odte-reddit',
+      '1dte-news',
+      '1dte-reddit-loose',
+    ]
+    const view = {
+      ...mtaView,
+      data: {
+        ...mtaView.data,
+        lanes: names.map((name, i) => ({
+          id: i + 1,
+          name,
+          lane_role: 'research',
+          status: 'active',
+          plan_version: `v${i + 1}`,
+          initial_cash_usd: i >= 5 ? 5000 : 1000,
+          equity_usd: i >= 5 ? 5000 : 1000 + i,
+          total_return_pct: i === 3 ? -2 : 1,
+        })),
+      },
+    }
+    const homebot = host({
+      id: 'hb',
+      hostname: 'homebot',
+      modules: [{ id: 'mtalab', enabled: true }],
+      module_data: { mtalab: view },
+    })
+    render(<MtaLabPage {...pageProps([homebot])} />)
+    expect(screen.getByText(/10 · vs buy-and-hold S&P 500 \(SPY\)/)).toBeTruthy()
+    expect(screen.getAllByText('0DTE index').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('0DTE Reddit').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1DTE news').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('1DTE Reddit / loose').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Ticker discovery').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Open odte-index' })).toBeTruthy()
+    expect(screen.getByText('plan v7 · start $5,000.00')).toBeTruthy()
   })
 
   it('uses options-research empty holdings copy', () => {
@@ -261,6 +319,38 @@ describe('MTA Lab lane display', () => {
     })
     render(<MtaLabPage {...pageProps([homebot])} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open options-research' }))
+    expect(screen.getByText(/Equity shares and option lots appear here after paper fills/)).toBeTruthy()
+  })
+
+  it('uses option holdings copy for a DTE lane with no fills yet', () => {
+    const view = {
+      ...mtaView,
+      data: {
+        ...mtaView.data,
+        lanes: [
+          {
+            id: 7,
+            name: 'odte-index',
+            lane_role: 'research',
+            status: 'active',
+            plan_version: 'v7',
+            initial_cash_usd: 5000,
+            equity_usd: 5000,
+            cash_usd: 5000,
+            positions: [],
+          },
+        ],
+      },
+    }
+    const homebot = host({
+      id: 'hb',
+      hostname: 'homebot',
+      modules: [{ id: 'mtalab', enabled: true }],
+      module_data: { mtalab: view },
+    })
+    render(<MtaLabPage {...pageProps([homebot])} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open odte-index' }))
+    expect(screen.getByRole('heading', { name: 'odte-index' })).toBeTruthy()
     expect(screen.getByText(/Equity shares and option lots appear here after paper fills/)).toBeTruthy()
   })
 })

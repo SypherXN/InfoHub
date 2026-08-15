@@ -59,7 +59,7 @@ export function CommuteCard({ hosts }: { hosts: HostSummary[] }) {
   const miles = out?.distance_mi ?? inn?.distance_mi
   const traffic = data.traffic ? 'live traffic' : 'typical drive'
   return (
-    <div className={`card ${view.stale ? 'stale' : ''}`} style={{ marginBottom: 12 }}>
+    <div className={`card ${view.stale ? 'stale' : ''}`}>
       <div className="card-title-row">
         <strong>Commute</strong>
         <span className={`badge ${tone}`}>{timeAgo(view.observed_at)}</span>
