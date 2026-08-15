@@ -18,10 +18,10 @@ const view = {
   stale: false,
   data: {
     origin_label: 'Home',
-    destination_label: 'JSC',
+    destination_label: 'Work',
     traffic: false,
-    outbound: { duration_min: 11.4, distance_mi: 5.0, summary: 'Broadway' },
-    inbound: { duration_min: 12.1, distance_mi: 5.1, summary: 'Broadway' },
+    outbound: { duration_min: 11.4, distance_mi: 5.0, summary: 'Main St' },
+    inbound: { duration_min: 12.1, distance_mi: 5.1, summary: 'Main St' },
   },
 }
 
@@ -48,11 +48,11 @@ describe('CommuteCard', () => {
     })
     render(<CommuteCard hosts={[h]} />)
     expect(screen.getByText('Commute')).toBeInTheDocument()
-    expect(screen.getByText('To JSC')).toBeInTheDocument()
+    expect(screen.getByText('To Work')).toBeInTheDocument()
     expect(screen.getByText('11 min')).toBeInTheDocument()
     expect(screen.getByText('To Home')).toBeInTheDocument()
     expect(screen.getByText('12 min')).toBeInTheDocument()
-    expect(screen.getByText(/Broadway/)).toBeInTheDocument()
+    expect(screen.getByText(/Main St/)).toBeInTheDocument()
     expect(screen.queryByText('rusttools-a1')).not.toBeInTheDocument()
   })
 })

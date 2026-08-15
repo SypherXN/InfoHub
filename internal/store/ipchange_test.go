@@ -115,7 +115,7 @@ func TestIngestIgnoresHamachiLocalIPChange(t *testing.T) {
 	first := models.MetricBatch{
 		Metrics: []models.MetricPoint{{Name: "cpu.usage_percent", Value: 1, ObservedAt: time.Now().UTC()}},
 		State: map[string]any{
-			"network": map[string]any{"local_ipv4": "192.0.2.25"},
+			"network": map[string]any{"local_ipv4": "25.0.0.10"},
 		},
 	}
 	if err := st.IngestMetrics(enroll.HostID, first); err != nil {
@@ -124,7 +124,7 @@ func TestIngestIgnoresHamachiLocalIPChange(t *testing.T) {
 	lan := models.MetricBatch{
 		Metrics: []models.MetricPoint{{Name: "cpu.usage_percent", Value: 2, ObservedAt: time.Now().UTC()}},
 		State: map[string]any{
-			"network": map[string]any{"local_ipv4": "192.168.1.31"},
+			"network": map[string]any{"local_ipv4": "10.0.0.10"},
 		},
 	}
 	if err := st.IngestMetrics(enroll.HostID, lan); err != nil {

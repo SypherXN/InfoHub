@@ -14,10 +14,6 @@ from typing import Any
 
 UA = "InfoHub-commute/0.1 (https://github.com/SypherXN/InfoHub)"
 
-# NASA Work (Clear Lake / Broadway).
-JSC_LAT = 40.758
-JSC_LON = -73.9855
-
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
@@ -38,8 +34,8 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
         "destination_label": os.environ.get("COMMUTE_DESTINATION_LABEL") or "Work",
         "origin_latitude": os.environ.get("COMMUTE_ORIGIN_LAT") or os.environ.get("WEATHER_LATITUDE") or "",
         "origin_longitude": os.environ.get("COMMUTE_ORIGIN_LON") or os.environ.get("WEATHER_LONGITUDE") or "",
-        "destination_latitude": os.environ.get("COMMUTE_DEST_LAT") or str(JSC_LAT),
-        "destination_longitude": os.environ.get("COMMUTE_DEST_LON") or str(JSC_LON),
+        "destination_latitude": os.environ.get("COMMUTE_DEST_LAT") or "",
+        "destination_longitude": os.environ.get("COMMUTE_DEST_LON") or "",
         "google_key": os.environ.get("COMMUTE_GOOGLE_KEY") or os.environ.get("GOOGLE_MAPS_API_KEY") or "",
         "provider": os.environ.get("COMMUTE_PROVIDER") or "auto",
     }
@@ -193,11 +189,11 @@ def main() -> int:
         try:
             outbound = out_f.result()
         except Exception as e:  # noqa: BLE001
-            issues.append(f"to JSC: {e}")
+            issues.append(f"outbound: {e}")
         try:
             inbound = in_f.result()
         except Exception as e:  # noqa: BLE001
-            issues.append(f"to Home: {e}")
+            issues.append(f"inbound: {e}")
 
     data = {
         "source": "google" if use_google else "osrm",

@@ -33,7 +33,7 @@ describe('mergeTailnetNodes', () => {
         tailnet: 'you@example.com',
         peers: [
           { hostname: 'homebot', dns_name: 'homebot.example.ts.net', ipv4: '100.64.1.2', online: true, os: 'linux' },
-          { hostname: 'phone', dns_name: 'lenovo-tab-one.example.ts.net', ipv4: '100.64.1.3', online: true, os: 'android' },
+          { hostname: 'phone', dns_name: 'phone.example.ts.net', ipv4: '100.64.1.3', online: true, os: 'android' },
         ],
       }),
       host('homebot', {
@@ -45,7 +45,7 @@ describe('mergeTailnetNodes', () => {
         tailnet: 'you@example.com',
         peers: [
           { hostname: 'rusttools-a1', dns_name: 'rusttools-a1.example.ts.net', ipv4: '100.64.1.1', online: true, os: 'linux' },
-          { hostname: 'phone', dns_name: 'lenovo-tab-one.example.ts.net', ipv4: '100.64.1.3', online: false, os: 'android' },
+          { hostname: 'phone', dns_name: 'phone.example.ts.net', ipv4: '100.64.1.3', online: false, os: 'android' },
         ],
       }),
     ])

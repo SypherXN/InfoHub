@@ -2,7 +2,7 @@
   "id": "commute",
   "version": "0.1.0",
   "name": "Commute",
-  "description": "Drive time between home and Work.",
+  "description": "Drive time between a configured origin and destination.",
   "ui_page_id": "commute",
   "schema_version": 1,
   "executable": "run.py",

@@ -51,7 +51,7 @@ export function CommuteCard({ hosts }: { hosts: HostSummary[] }) {
   const { view } = picked
   const data = (view.data || {}) as CommuteData
   const from = data.origin_label || 'Home'
-  const to = data.destination_label || 'JSC'
+  const to = data.destination_label || 'Work'
   const out = data.outbound
   const inn = data.inbound
   const tone = view.quality === 'ok' && !view.stale ? 'ok' : 'warn'
@@ -93,7 +93,7 @@ export default function CommutePage({ hosts }: ModulePageProps) {
       </header>
       <CommuteCard hosts={hosts} />
       {!pickCommute(hosts) && (
-        <div className="card empty">Enable the commute module on any host to show Home → JSC on Overview.</div>
+        <div className="card empty">Enable the commute module on any host to show Home → Work on Overview.</div>
       )}
     </div>
   )

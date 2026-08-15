@@ -10,7 +10,7 @@ Copy `bin/infohub-agent.exe` and `deploy/windows/` onto the PC. Create `C:\Progr
 
 ```json
 {
-  "api_url": "http://100.64.1.1:8080/api/v1",
+  "api_url": "http://infohub.example:8080/api/v1",
   "data_dir": "C:\\ProgramData\\InfoHub\\agent",
   "modules_dir": "C:\\ProgramData\\InfoHub\\modules",
   "interval_seconds": 30,

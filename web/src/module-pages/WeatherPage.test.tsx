@@ -221,8 +221,8 @@ describe('WeatherCard / Overview', () => {
           stale: false,
           data: {
             origin_label: 'Home',
-            destination_label: 'JSC',
-            outbound: { duration_min: 11, summary: 'Broadway' },
+            destination_label: 'Work',
+            outbound: { duration_min: 11, summary: 'Main St' },
           },
         },
       },
@@ -232,7 +232,7 @@ describe('WeatherCard / Overview', () => {
     const commute = screen.getByText('Commute')
     expect(weather.closest('.overview-local')).toBe(commute.closest('.overview-local'))
     expect(weather.compareDocumentPosition(commute) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getByText(/Broadway/)).toBeInTheDocument()
-    expect(screen.getByText('To JSC')).toBeInTheDocument()
+    expect(screen.getByText(/Main St/)).toBeInTheDocument()
+    expect(screen.getByText('To Work')).toBeInTheDocument()
   })
 })

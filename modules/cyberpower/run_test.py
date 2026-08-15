@@ -292,7 +292,7 @@ class SourceDispatch(unittest.TestCase):
         self.assertEqual(resolve_source(cfg), "powerpanel")
 
     def test_host_selects_snmp_in_auto(self):
-        cfg = merge_settings({"settings": {"source": "auto", "host": "192.168.1.50"}})
+        cfg = merge_settings({"settings": {"source": "auto", "host": "10.0.0.50"}})
         self.assertEqual(resolve_source(cfg), "snmp")
 
     def test_main_powerpanel_reads_temp_db(self):

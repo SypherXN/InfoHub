@@ -16,7 +16,7 @@ func TestIsTailscaleIP(t *testing.T) {
 		{"100.63.255.255", false},
 		{"192.168.1.10", false},
 		{"10.0.0.5", false},
-		{"192.0.2.25", false},
+		{"25.0.0.10", false},
 		{"fd7a:115c:a1e0::1", true},
 		{"2001:db8::1", false},
 	}
@@ -33,9 +33,9 @@ func TestIsHamachiIP(t *testing.T) {
 		ip   string
 		want bool
 	}{
-		{"192.0.2.25", true},
+		{"25.0.0.10", true},
 		{"25.0.0.1", true},
-		{"192.168.1.31", false},
+		{"10.0.0.10", false},
 		{"192.168.1.10", false},
 		{"2620:9b::1903:edca", true},
 		{"2001:db8::1", false},
@@ -63,8 +63,8 @@ func TestParsePingLatencyMS(t *testing.T) {
 		want   float64
 		wantOK bool
 	}{
-		{"pong from mt-desktop (100.64.55.66) via 192.0.2.50:41641 in 38ms\n", 38, true},
-		{"pong from homebot (100.64.1.2) via DERP(sfo) in 45.2ms\n", 45.2, true},
+		{"pong from mt-desktop (100.64.55.66) via 192.0.2.10:41641 in 38ms\n", 38, true},
+		{"pong from lab-host (100.64.1.2) via DERP(sfo) in 45.2ms\n", 45.2, true},
 		{"no reply from 100.64.55.66\n", 0, false},
 		{"", 0, false},
 	}

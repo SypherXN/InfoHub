@@ -66,7 +66,7 @@ export default function OciPage({ hosts, onOpenHost, onSelectHost }: ModulePageP
       </header>
 
       {!rolled && (
-        <div className="card empty">Enable the oci module on each OCI VM (rusttools-a1 and homebot).</div>
+        <div className="card empty">Enable the oci module on each OCI VM.</div>
       )}
 
       {data && (
