@@ -3,6 +3,7 @@ package server_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -274,5 +275,89 @@ func TestSiteConfigAdminAndAgentMerge(t *testing.T) {
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || !bytes.Contains(rr.Body.Bytes(), []byte(`"latitude":40.7`)) {
 		t.Fatalf("agent config should merge site coords: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHistoryMaxPoints(t *testing.T) {
+	mig, err := store.DefaultMigrationSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(t.TempDir(), time.Minute, mig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.EnsureAdminToken("admin-test"); err != nil {
+		t.Fatal(err)
+	}
+	h := server.New(st, slog.New(slog.NewTextHandler(os.Stderr, nil)), "").Handler()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/enrollment-tokens", bytes.NewReader([]byte(`{"role":"agent"}`)))
+	req.Header.Set("Authorization", "Bearer admin-test")
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	var tok models.EnrollmentToken
+	_ = json.Unmarshal(rr.Body.Bytes(), &tok)
+
+	enrollBody, _ := json.Marshal(models.EnrollRequest{
+		Token: tok.Token, Hostname: "hist1", OS: "linux", Arch: "amd64", AgentVersion: "0.1.0", Role: models.RoleAgent,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/enroll", bytes.NewReader(enrollBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	var enrolled models.EnrollResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &enrolled)
+
+	now := time.Now().UTC()
+	for i := 0; i < 40; i++ {
+		batch, _ := json.Marshal(models.MetricBatch{
+			IdempotencyKey: fmt.Sprintf("h-%d", i),
+			Metrics: []models.MetricPoint{{
+				Name: "cpu.usage_percent", Value: float64(i), Unit: "percent", ObservedAt: now.Add(time.Duration(i) * time.Minute),
+			}},
+		})
+		req = httptest.NewRequest(http.MethodPost, "/api/v1/agent/metrics", bytes.NewReader(batch))
+		req.Header.Set("Authorization", "Bearer "+enrolled.Credential)
+		req.Header.Set("Content-Type", "application/json")
+		rr = httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != http.StatusNoContent {
+			t.Fatalf("metrics %d: %d %s", i, rr.Code, rr.Body.String())
+		}
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/admin/enrollment-tokens", bytes.NewReader([]byte(`{"role":"kiosk"}`)))
+	req.Header.Set("Authorization", "Bearer admin-test")
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	_ = json.Unmarshal(rr.Body.Bytes(), &tok)
+	enrollBody, _ = json.Marshal(models.EnrollRequest{
+		Token: tok.Token, Hostname: "tab", OS: "android", Arch: "arm64", AgentVersion: "pwa", Role: models.RoleKiosk,
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/enroll", bytes.NewReader(enrollBody))
+	req.Header.Set("Content-Type", "application/json")
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	var kiosk models.EnrollResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &kiosk)
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/hosts/"+enrolled.HostID+"/history?metric=cpu.usage_percent&hours=24&max_points=8", nil)
+	req.Header.Set("Authorization", "Bearer "+kiosk.Credential)
+	rr = httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("history: %d %s", rr.Code, rr.Body.String())
+	}
+	var hist models.HistoryResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &hist)
+	if len(hist.Samples) != 8 {
+		t.Fatalf("downsampled len=%d want 8", len(hist.Samples))
+	}
+	if hist.Samples[0].Value != 0 || hist.Samples[len(hist.Samples)-1].Value != 39 {
+		t.Fatalf("ends %#v", hist.Samples)
 	}
 }

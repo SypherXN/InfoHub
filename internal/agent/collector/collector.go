@@ -208,7 +208,7 @@ func collectTemperatures(now time.Time, state map[string]any) []models.MetricPoi
 	if len(entries) == 0 {
 		return nil
 	}
-	state["temperatures"] = entries
+	state["temperatures"] = capTemperatureEntries(entries, cpuKey, gpuKey, maxKey)
 	if maxKey != "" {
 		state["temp_max_sensor"] = maxKey
 	}
@@ -236,6 +236,38 @@ func collectTemperatures(now time.Time, state map[string]any) []models.MetricPoi
 			Name: "temp.gpu_celsius", Value: gpuC, Unit: "celsius", ObservedAt: now,
 			Labels: map[string]string{"sensor": gpuKey},
 		})
+	}
+	return out
+}
+
+const maxTemperatureEntries = 16
+
+func capTemperatureEntries(entries []map[string]any, cpuKey, gpuKey, maxKey string) []map[string]any {
+	if len(entries) <= maxTemperatureEntries {
+		return entries
+	}
+	keep := map[string]struct{}{}
+	for _, key := range []string{cpuKey, gpuKey, maxKey} {
+		if key != "" {
+			keep[key] = struct{}{}
+		}
+	}
+	out := make([]map[string]any, 0, maxTemperatureEntries)
+	for _, e := range entries {
+		key, _ := e["key"].(string)
+		if _, ok := keep[key]; ok {
+			out = append(out, e)
+		}
+	}
+	for _, e := range entries {
+		if len(out) >= maxTemperatureEntries {
+			break
+		}
+		key, _ := e["key"].(string)
+		if _, ok := keep[key]; ok {
+			continue
+		}
+		out = append(out, e)
 	}
 	return out
 }

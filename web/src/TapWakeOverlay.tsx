@@ -24,13 +24,7 @@ export default function TapWakeOverlay() {
     }
 
     arm()
-    const events: Array<keyof WindowEventMap> = [
-      'pointerdown',
-      'pointermove',
-      'keydown',
-      'touchstart',
-      'wheel',
-    ]
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'touchstart']
     for (const ev of events) window.addEventListener(ev, onActivity, { passive: true })
     const onStorage = () => arm()
     window.addEventListener('storage', onStorage)

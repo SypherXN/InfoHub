@@ -1,22 +1,9 @@
-import type { ComponentType } from 'react'
+import { lazy, type ComponentType } from 'react'
 import type { Dashboard, HostSummary } from '../api'
 import OverviewPage from './OverviewPage'
-import TailscalePage from './TailscalePage'
-import SystemPage from './SystemPage'
 import SettingsPage from './SettingsPage'
-import FixturePage from './FixturePage'
-import RustToolsPage from './RustToolsPage'
-import HomeBotPage from './HomeBotPage'
-import AmpPage from './AmpPage'
-import PlayitPage from './PlayitPage'
-import MtaLabPage from './MtaLabPage'
-import CyberPowerPage from './CyberPowerPage'
 import WeatherPage from './WeatherPage'
 import CommutePage from './CommutePage'
-import SpeedtestPage from './SpeedtestPage'
-import OciPage from './OciPage'
-import AmpPlayitPage from './AmpPlayitPage'
-import UnsupportedModulePage from './UnsupportedModulePage'
 
 export type ModulePageProps = {
   dashboard: Dashboard
@@ -33,6 +20,20 @@ export type PageRegistration = {
   title: string
   component: ComponentType<ModulePageProps>
 }
+
+const TailscalePage = lazy(() => import('./TailscalePage'))
+const SystemPage = lazy(() => import('./SystemPage'))
+const FixturePage = lazy(() => import('./FixturePage'))
+const RustToolsPage = lazy(() => import('./RustToolsPage'))
+const HomeBotPage = lazy(() => import('./HomeBotPage'))
+const AmpPage = lazy(() => import('./AmpPage'))
+const PlayitPage = lazy(() => import('./PlayitPage'))
+const AmpPlayitPage = lazy(() => import('./AmpPlayitPage'))
+const MtaLabPage = lazy(() => import('./MtaLabPage'))
+const CyberPowerPage = lazy(() => import('./CyberPowerPage'))
+const SpeedtestPage = lazy(() => import('./SpeedtestPage'))
+const OciPage = lazy(() => import('./OciPage'))
+const UnsupportedModulePage = lazy(() => import('./UnsupportedModulePage'))
 
 const registry: Record<string, PageRegistration> = {
   overview: { uiPageId: 'overview', title: 'Overview', component: OverviewPage },

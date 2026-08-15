@@ -149,8 +149,10 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const client = {
   dashboard: () => api<Dashboard>('/dashboard'),
   hosts: () => api<{ hosts: HostSummary[] }>('/hosts'),
-  history: (hostId: string, metric: string, hours = 24) =>
-    api<HistoryResponse>(`/hosts/${hostId}/history?metric=${encodeURIComponent(metric)}&hours=${hours}`),
+  history: (hostId: string, metric: string, hours = 24, maxPoints = 96) =>
+    api<HistoryResponse>(
+      `/hosts/${hostId}/history?metric=${encodeURIComponent(metric)}&hours=${hours}&max_points=${maxPoints}`,
+    ),
   getHostModules: (hostId: string) => api<HostModuleConfig>(`/admin/hosts/${hostId}/modules`),
   updateHostModules: (hostId: string, modules: ModuleConfigEntry[]) =>
     api<HostModuleConfig>(`/admin/hosts/${hostId}/modules`, {

@@ -351,13 +351,16 @@ export function ChartSurface({
 }
 
 export const STATIC_CHART = { isAnimationActive: false } as const
+export const CHART_LINE_TYPE = 'linear' as const
+export const CHART_GRID = { stroke: 'rgba(255,255,255,0.08)' } as const
+export const SIMPLE_CHART_HEIGHT = 156
 
 export const SimpleChartCard = memo(function SimpleChartCard({
   title,
   data,
   color,
   domain,
-  height = 180,
+  height = SIMPLE_CHART_HEIGHT,
   unit,
   empty = 'No history yet',
   minPoints = 1,
@@ -384,7 +387,7 @@ export const SimpleChartCard = memo(function SimpleChartCard({
         ) : (
           <ResponsiveContainer width="100%" height={height}>
             <LineChart data={plotted} {...STATIC_CHART}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+              <CartesianGrid {...CHART_GRID} />
               <XAxis
                 dataKey={xKey}
                 hide
@@ -394,7 +397,7 @@ export const SimpleChartCard = memo(function SimpleChartCard({
               <YAxis domain={domain} width={36} stroke="#8b93a7" />
               <SyncedCursor />
               <SyncedTooltip unit={unit} defaultIndex={defaultIndex} />
-              <Line type="monotone" dataKey="v" stroke={color} dot={false} activeDot={false} strokeWidth={2} connectNulls={false} isAnimationActive={false} />
+              <Line type={CHART_LINE_TYPE} dataKey="v" stroke={color} dot={false} activeDot={false} strokeWidth={2} connectNulls={false} isAnimationActive={false} />
             </LineChart>
           </ResponsiveContainer>
         )}

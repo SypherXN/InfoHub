@@ -1,12 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { client, getRole, getToken, type Dashboard } from './api'
+import { dashboardTickKey } from './dashboardTick'
 import { buildNavPages } from './nav'
 import { lockSwipeAxis, pageSwipeDirection, touchById } from './swipe'
 import { resolvePage } from './module-pages/registry'
 import HostPage from './module-pages/HostPage'
+import PageFallback from './module-pages/PageFallback'
 import TapWakeOverlay from './TapWakeOverlay'
 import { KioskPairingCard } from './KioskPairing'
 import './App.css'
+
+function applyDashboard(
+  dash: Dashboard,
+  setDashboard: Dispatch<SetStateAction<Dashboard | null>>,
+  setSelectedHostId: Dispatch<SetStateAction<string | null>>,
+) {
+  setDashboard((prev) => (prev && dashboardTickKey(prev) === dashboardTickKey(dash) ? prev : dash))
+  setSelectedHostId((id) => id || dash.hosts[0]?.id || null)
+}
 
 export default function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
@@ -30,9 +41,8 @@ export default function App() {
     }
     try {
       const dash = await client.dashboard()
-      setDashboard(dash)
+      applyDashboard(dash, setDashboard, setSelectedHostId)
       setError(null)
-      setSelectedHostId((id) => id || dash.hosts[0]?.id || null)
     } catch (e) {
       setError(String(e))
     }
@@ -46,50 +56,79 @@ export default function App() {
     if (!token) return
 
     const controller = new AbortController()
-    ;(async () => {
+    let stopped = false
+    let pollId: ReturnType<typeof setInterval> | null = null
+    let reconnectId: ReturnType<typeof setTimeout> | null = null
+
+    const stopPoll = () => {
+      if (pollId != null) {
+        clearInterval(pollId)
+        pollId = null
+      }
+    }
+    const startPoll = () => {
+      if (stopped || pollId != null) return
+      pollId = setInterval(() => void refresh(), 30000)
+    }
+
+    const connect = async () => {
+      if (stopped) return
       try {
         const res = await fetch('/api/v1/dashboard/stream', {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         })
-        if (!res.ok || !res.body) return
-        const reader = res.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-        while (true) {
-          const { value, done } = await reader.read()
-          if (done) break
-          buffer += decoder.decode(value, { stream: true })
-          const chunks = buffer.split('\n\n')
-          buffer = chunks.pop() || ''
-          for (const chunk of chunks) {
-            const lines = chunk.split('\n')
-            let event = 'message'
-            let data = ''
-            for (const line of lines) {
-              if (line.startsWith('event:')) event = line.slice(6).trim()
-              if (line.startsWith('data:')) data += line.slice(5).trim()
-            }
-            if (event === 'dashboard' && data) {
-              try {
-                const dash = JSON.parse(data) as Dashboard
-                setDashboard(dash)
-                setError(null)
-              } catch {
-                /* ignore */
+        if (!res.ok || !res.body) {
+          startPoll()
+        } else {
+          stopPoll()
+          const reader = res.body.getReader()
+          const decoder = new TextDecoder()
+          let buffer = ''
+          while (true) {
+            const { value, done } = await reader.read()
+            if (done) break
+            buffer += decoder.decode(value, { stream: true })
+            const chunks = buffer.split('\n\n')
+            buffer = chunks.pop() || ''
+            for (const chunk of chunks) {
+              const lines = chunk.split('\n')
+              let event = 'message'
+              let data = ''
+              for (const line of lines) {
+                if (line.startsWith('event:')) event = line.slice(6).trim()
+                if (line.startsWith('data:')) data += line.slice(5).trim()
+              }
+              if (event === 'dashboard' && data) {
+                try {
+                  const dash = JSON.parse(data) as Dashboard
+                  applyDashboard(dash, setDashboard, setSelectedHostId)
+                  setError(null)
+                } catch {
+                  /* ignore */
+                }
               }
             }
           }
+          if (!stopped) startPoll()
         }
       } catch {
-        /* stream ended; poll */
+        if (!controller.signal.aborted) startPoll()
       }
-    })()
+      if (!stopped && !controller.signal.aborted) {
+        if (reconnectId != null) clearTimeout(reconnectId)
+        reconnectId = setTimeout(() => {
+          void connect()
+        }, 8000)
+      }
+    }
 
-    const poll = setInterval(() => void refresh(), 30000)
+    void connect()
     return () => {
+      stopped = true
       controller.abort()
-      clearInterval(poll)
+      stopPoll()
+      if (reconnectId != null) clearTimeout(reconnectId)
     }
   }, [token, refresh])
 
@@ -211,14 +250,16 @@ export default function App() {
         </div>
       )}
 
-      <Page
-        dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages: [] }}
-        hosts={dashboard?.hosts || []}
-        selectedHostId={current?.host_id || selectedHostId}
-        onSelectHost={setSelectedHostId}
-        onOpenHost={openHost}
-        adminMode={isAdmin}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <Page
+          dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages: [] }}
+          hosts={dashboard?.hosts || []}
+          selectedHostId={current?.host_id || selectedHostId}
+          onSelectHost={setSelectedHostId}
+          onOpenHost={openHost}
+          adminMode={isAdmin}
+        />
+      </Suspense>
 
       <div className="page-label">{current?.title || reg?.title}</div>
       <TapWakeOverlay />

@@ -66,7 +66,7 @@ describe('touchscreen shell', () => {
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
     render(<App />)
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Open demo-host' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Open demo-host' })).toBeInTheDocument()
     fireEvent.click(screen.getByLabelText('Next'))
     expect(await screen.findByRole('heading', { name: 'Tailscale' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: 'demo-host' }))

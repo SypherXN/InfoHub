@@ -624,6 +624,7 @@ func (s *Store) latestMap(hostID string) (map[string]any, error) {
 	if err == nil {
 		var state map[string]any
 		_ = json.Unmarshal([]byte(stateJSON), &state)
+		slimHostState(state)
 		out["_state"] = state
 		out["_state_observed_at"] = stateObs
 	}
@@ -667,6 +668,7 @@ func (s *Store) moduleDataMap(hostID string) (map[string]models.ModuleDataView, 
 		}
 		var data map[string]any
 		_ = json.Unmarshal([]byte(dataJSON), &data)
+		slimModulePayload(id, data)
 		t, _ := time.Parse(time.RFC3339, obs)
 		out[id] = models.ModuleDataView{
 			SchemaVersion: schemaVersion,

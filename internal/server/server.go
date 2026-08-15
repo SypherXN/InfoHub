@@ -16,22 +16,32 @@ import (
 	"github.com/SypherXN/InfoHub/internal/store"
 )
 
+const (
+	dashboardNotifyWait     = 1500 * time.Millisecond
+	defaultHistoryMaxPoints = 120
+	maxHistoryMaxPoints     = 500
+)
+
 type Server struct {
 	Store  *store.Store
 	Log    *slog.Logger
 	WebDir string
 
-	mu      sync.Mutex
-	clients map[chan []byte]struct{}
+	mu       sync.Mutex
+	clients  map[chan []byte]struct{}
+	notifyCh chan struct{}
 }
 
 func New(st *store.Store, log *slog.Logger, webDir string) *Server {
-	return &Server{
-		Store:   st,
-		Log:     log,
-		WebDir:  webDir,
-		clients: map[chan []byte]struct{}{},
+	s := &Server{
+		Store:    st,
+		Log:      log,
+		WebDir:   webDir,
+		clients:  map[chan []byte]struct{}{},
+		notifyCh: make(chan struct{}, 1),
 	}
+	go s.notifyLoop()
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -71,6 +81,11 @@ func (s *Server) Handler() http.Handler {
 			}
 			// SPA fallback: try file, else index.html
 			path := r.URL.Path
+			if path == "/" || path == "/index.html" || (path != "/" && !strings.Contains(path, ".")) {
+				w.Header().Set("Cache-Control", "no-cache")
+			} else if strings.HasPrefix(path, "/assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 			if path != "/" && !strings.Contains(path, ".") {
 				http.ServeFile(w, r, s.WebDir+"/index.html")
 				return
@@ -378,6 +393,37 @@ func (s *Server) handleDashboardStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) notify() {
+	select {
+	case s.notifyCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Server) notifyLoop() {
+	ticker := time.NewTicker(dashboardNotifyWait)
+	defer ticker.Stop()
+	dirty := false
+	for {
+		select {
+		case <-s.notifyCh:
+			dirty = true
+		case <-ticker.C:
+			if !dirty {
+				continue
+			}
+			dirty = false
+			s.broadcastDashboard()
+		}
+	}
+}
+
+func (s *Server) broadcastDashboard() {
+	s.mu.Lock()
+	n := len(s.clients)
+	s.mu.Unlock()
+	if n == 0 {
+		return
+	}
 	dash, err := s.Store.BuildDashboard(context.Background())
 	if err != nil {
 		return
@@ -418,12 +464,25 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 			hours = n
 		}
 	}
+	maxPoints := defaultHistoryMaxPoints
+	if v := r.URL.Query().Get("max_points"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			maxPoints = n
+		}
+	}
+	if maxPoints < 1 {
+		maxPoints = defaultHistoryMaxPoints
+	}
+	if maxPoints > maxHistoryMaxPoints {
+		maxPoints = maxHistoryMaxPoints
+	}
 	since := time.Now().UTC().Add(-time.Duration(hours) * time.Hour)
 	resp, err := s.Store.History(hostID, metric, since)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "history failed", "internal")
 		return
 	}
+	resp.Samples = store.DownsampleHistory(resp.Samples, maxPoints)
 	writeJSON(w, http.StatusOK, resp)
 }
 

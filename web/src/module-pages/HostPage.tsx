@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { hostInnerTabs } from '../nav'
 import { resolvePage, type ModulePageProps } from './registry'
+import PageFallback from './PageFallback'
 
 export default function HostPage(props: ModulePageProps) {
   const { hosts, selectedHostId } = props
@@ -41,12 +42,14 @@ export default function HostPage(props: ModulePageProps) {
           </button>
         ))}
       </div>
-      <Inner
-        {...props}
-        hosts={[host]}
-        selectedHostId={host.id}
-        moduleId={tab?.module_id}
-      />
+      <Suspense fallback={<PageFallback />}>
+        <Inner
+          {...props}
+          hosts={[host]}
+          selectedHostId={host.id}
+          moduleId={tab?.module_id}
+        />
+      </Suspense>
     </div>
   )
 }

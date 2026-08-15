@@ -10,6 +10,7 @@ import { loadStat, swapStat } from '../hostPressure'
 import { hostIPChanges, ipChangeIsRecent, ipChangeLine } from '../ipChange'
 import { ChartSyncGroup, SimpleChartCard, chartGridClass, historyChartPoint } from '../SyncedCharts'
 import { hardwareRows } from '../hardware'
+import { downsampleHistory, HISTORY_CHART_POINTS } from '../historySamples'
 
 type TempEntry = {
   key?: string
@@ -77,23 +78,23 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
   }
 
   const chartCpu = useMemo(
-    () => downsample(cpuHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () => downsampleHistory(cpuHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
     [cpuHistory],
   )
   const chartMem = useMemo(
-    () => downsample(memHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () => downsampleHistory(memHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
     [memHistory],
   )
   const chartCpuTemp = useMemo(
-    () => downsample(cpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () => downsampleHistory(cpuTempHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
     [cpuTempHistory],
   )
   const chartGpuTemp = useMemo(
-    () => downsample(gpuTempHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () => downsampleHistory(gpuTempHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
     [gpuTempHistory],
   )
   const chartGpuUsage = useMemo(
-    () => downsample(gpuUsageHistory, 96).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () => downsampleHistory(gpuUsageHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
     [gpuUsageHistory],
   )
 
@@ -349,10 +350,4 @@ async function loadTempHistory(hostId: string, metric: string): Promise<HistoryS
 
 function fmt(n: number | null) {
   return n == null ? '—' : n.toFixed(0)
-}
-
-function downsample(samples: HistorySample[], max: number) {
-  if (samples.length <= max) return samples
-  const step = Math.ceil(samples.length / max)
-  return samples.filter((_, i) => i % step === 0)
 }

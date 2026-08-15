@@ -20,7 +20,7 @@ import {
   mergeSpeedSeries,
   type SpeedChartRow,
 } from '../speedHistory'
-import { ChartSurface, ChartSyncGroup, STATIC_CHART, SyncedCursor, SyncedTooltip, breakKeyedChartGaps, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
+import { ChartSurface, ChartSyncGroup, STATIC_CHART, CHART_LINE_TYPE, CHART_GRID, SyncedCursor, SyncedTooltip, breakKeyedChartGaps, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
 
 type SpeedData = {
   mode?: string
@@ -161,9 +161,9 @@ function SpeedChart({
         {data.length === 0 ? (
           <div className="muted">History starts with the next hourly sample</div>
         ) : (
-          <ResponsiveContainer width="100%" height={220}>
+          <ResponsiveContainer width="100%" height={168}>
             <LineChart data={plotted} {...STATIC_CHART}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+              <CartesianGrid {...CHART_GRID} />
               <XAxis
                 dataKey="ts"
                 type="number"
@@ -186,12 +186,12 @@ function SpeedChart({
               {hosts.map((name, i) => (
                 <Line
                   key={name}
-                  type="monotone"
+                  type={CHART_LINE_TYPE}
                   dataKey={name}
                   name={name}
                   stroke={hostChartColor(i)}
                   strokeWidth={2}
-                  dot={{ r: 3 }}
+                  dot={false}
                   activeDot={false}
                   isAnimationActive={false}
                   connectNulls={false}
@@ -216,7 +216,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 
 async function loadSpeedHistory(hostId: string, metric: string): Promise<HistorySample[]> {
   try {
-    const res = await client.history(hostId, metric, HISTORY_HOURS)
+    const res = await client.history(hostId, metric, HISTORY_HOURS, HISTORY_HOURS)
     return res.samples || []
   } catch {
     return []

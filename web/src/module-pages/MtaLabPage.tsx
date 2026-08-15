@@ -11,7 +11,7 @@ import {
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
 import { backupPhrase, type BackupInfo } from '../backup'
-import { ChartSurface, ChartSyncGroup, STATIC_CHART, SyncedCursor, SyncedTooltip, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
+import { ChartSurface, ChartSyncGroup, STATIC_CHART, CHART_LINE_TYPE, CHART_GRID, SyncedCursor, SyncedTooltip, suppressChartNativeSelect, useChartScrub } from '../SyncedCharts'
 
 export type MtaLabPosition = {
   symbol?: string
@@ -732,9 +732,9 @@ function LaneEquityCharts({
           <p className="muted" style={{ marginBottom: 0 }}>Need at least two snapshots to chart equity.</p>
         ) : (
           <ChartSurface>
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={168}>
               <LineChart data={curve} {...STATIC_CHART}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <CartesianGrid {...CHART_GRID} />
                 {timeAxis()}
                 <YAxis width={56} stroke="#8b93a7" domain={['auto', 'auto']} tickFormatter={(v) => compactUsd(Number(v))} />
                 <SyncedCursor />
@@ -743,7 +743,7 @@ function LaneEquityCharts({
                   formatter={(value) => [fmtUsd(typeof value === 'number' ? value : Number(value)), 'Equity']}
                   labelFormatter={(_, payload) => String(payload?.[0]?.payload?.at || '')}
                 />
-                <Line type="monotone" dataKey="equity" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
+                <Line type={CHART_LINE_TYPE} dataKey="equity" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </ChartSurface>
@@ -761,9 +761,9 @@ function LaneEquityCharts({
           <p className="muted" style={{ marginBottom: 0 }}>Need at least two snapshots to chart vs the market.</p>
         ) : (
           <ChartSurface>
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={168}>
               <LineChart data={curve} {...STATIC_CHART}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
+                <CartesianGrid {...CHART_GRID} />
                 {timeAxis()}
                 <YAxis width={48} stroke="#8b93a7" domain={['auto', 'auto']} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} />
                 <SyncedCursor />
@@ -776,8 +776,8 @@ function LaneEquityCharts({
                   labelFormatter={(_, payload) => String(payload?.[0]?.payload?.at || '')}
                 />
                 <Legend />
-                <Line type="monotone" dataKey="lanePct" name="Lane" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
-                <Line type="monotone" dataKey="marketPct" name={benchmark} stroke="#ffb446" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
+                <Line type={CHART_LINE_TYPE} dataKey="lanePct" name="Lane" stroke="#5b8cff" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
+                <Line type={CHART_LINE_TYPE} dataKey="marketPct" name={benchmark} stroke="#ffb446" strokeWidth={2} dot={false} activeDot={false} isAnimationActive={false} />
               </LineChart>
             </ResponsiveContainer>
           </ChartSurface>

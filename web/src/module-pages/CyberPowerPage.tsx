@@ -3,6 +3,7 @@ import { client, type HistorySample, type HostSummary, type ModuleDataView } fro
 import type { ModulePageProps } from './registry'
 import { timeAgo } from '../format'
 import { ChartSyncGroup, SimpleChartCard, chartGridClass, historyChartPoint, type SimpleChartPoint } from '../SyncedCharts'
+import { downsampleHistory, HISTORY_CHART_POINTS } from '../historySamples'
 
 type ProblemBucket = {
   times?: string
@@ -141,7 +142,7 @@ function localSeries(points?: SeriesPoint[]): SimpleChartPoint[] {
 function chartPoints(api: HistorySample[], local?: SeriesPoint[]): { data: SimpleChartPoint[]; window: string } {
   if (api.length >= 2) {
     return {
-      data: downsample(api, 96).map((s) =>
+      data: downsampleHistory(api, HISTORY_CHART_POINTS).map((s) =>
         historyChartPoint(s.observed_at, s.value, {
           month: 'numeric',
           day: 'numeric',
@@ -419,10 +420,4 @@ function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean
       <div className={`stat-value ${ok === false ? 'error' : ''}`}>{value}</div>
     </div>
   )
-}
-
-function downsample(samples: HistorySample[], max: number) {
-  if (samples.length <= max) return samples
-  const step = Math.ceil(samples.length / max)
-  return samples.filter((_, i) => i % step === 0)
 }
