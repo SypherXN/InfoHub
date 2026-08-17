@@ -104,6 +104,65 @@ describe('SystemPage network latency', () => {
     expect(screen.queryByText('All clear')).not.toBeInTheDocument()
   })
 
+  it('shows pending Windows updates on System', () => {
+    const withWU: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        _state: {
+          ...(host.latest as { _state?: object })._state,
+          services: { ok: true, failed_count: 0, watched_count: 0, pending_reboot: false, pending_updates: 3, units: [] },
+        },
+      },
+    }
+    render(<SystemPage {...props(withWU)} />)
+    expect(screen.getByText('Services')).toBeInTheDocument()
+    expect(screen.getByText('3 updates')).toBeInTheDocument()
+    expect(screen.getByText('3 Windows updates waiting')).toBeInTheDocument()
+  })
+
+  it('shows drive SMART and TLS expiry on System', () => {
+    const withMaint: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        _state: {
+          ...(host.latest as { _state?: object })._state,
+          disk_health: {
+            ok: true,
+            drives: [
+              {
+                name: 'nvme0n1',
+                model: 'Samsung SSD 990 PRO 2TB',
+                media: 'nvme',
+                health: 'healthy',
+                smart: 'ok',
+                temp_celsius: 42,
+                wear_percent: 3,
+              },
+            ],
+          },
+          certs: {
+            items: [
+              {
+                name: 'webmin',
+                port: 10000,
+                days_left: 40,
+                expired: false,
+                warning: false,
+              },
+            ],
+          },
+        },
+      },
+    }
+    render(<SystemPage {...props(withMaint)} />)
+    expect(screen.getByText('Drives')).toBeInTheDocument()
+    expect(screen.getByText('Samsung SSD 990 PRO 2TB')).toBeInTheDocument()
+    expect(screen.getByText('Expiry')).toBeInTheDocument()
+    expect(screen.getByText('webmin')).toBeInTheDocument()
+  })
+
   it('omits latency when the agent has not reported probes yet', () => {
     const without: HostSummary = {
       ...host,

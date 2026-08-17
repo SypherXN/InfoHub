@@ -11,6 +11,8 @@ import { hostIPChanges, ipChangeIsRecent, ipChangeLine } from '../ipChange'
 import { ChartSyncGroup, SimpleChartCard, chartGridClass, historyChartPoint } from '../SyncedCharts'
 import { hardwareRows } from '../hardware'
 import { downsampleHistory, HISTORY_CHART_POINTS } from '../historySamples'
+import { diskHealthBadge, diskHealthVisible, diskIsFailed, diskLine, hostDiskHealth } from '../diskHealth'
+import { expiryBadge, expiryLine, expiryVisible, hostExpiry } from '../expiry'
 
 type TempEntry = {
   key?: string
@@ -127,6 +129,10 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
   const latencyFail = (latency?.fail_count ?? 0) > 0
   const services = hostServices(host)
   const svcBadge = servicesBadge(services)
+  const disks = hostDiskHealth(host)
+  const diskBadge = diskHealthBadge(disks)
+  const expiry = hostExpiry(host)
+  const expBadge = expiryBadge(expiry)
   const swap = swapStat(host.latest)
   const load = loadStat(host.latest)
   const ips = hostIPChanges(host)
@@ -211,6 +217,13 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
           {services.pending_reboot && (
             <p className="error" style={{ marginTop: 10 }}>Windows update needs a reboot</p>
           )}
+          {typeof services.pending_updates === 'number' && services.pending_updates > 0 && (
+            <p className="warn" style={{ marginTop: 10 }}>
+              {services.pending_updates === 1
+                ? '1 Windows update waiting'
+                : `${services.pending_updates} Windows updates waiting`}
+            </p>
+          )}
           {(services.units || []).length > 0 && (
             <ul className="plain-list" style={{ marginTop: 10 }}>
               {(services.units || []).map((u) => (
@@ -225,6 +238,45 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {diskHealthVisible(disks) && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="card-title-row">
+            <strong>Drives</strong>
+            {diskBadge && <span className={`badge ${diskBadge.tone}`}>{diskBadge.label}</span>}
+          </div>
+          <ul className="plain-list" style={{ marginTop: 10 }}>
+            {(disks.drives || []).map((d) => (
+              <li key={d.name || d.model} className={diskIsFailed(d) ? 'error' : ''}>
+                <strong>{d.model || d.name}</strong>
+                <span className="muted small">{diskLine(d) ? ` · ${diskLine(d)}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {expiryVisible(expiry) && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="card-title-row">
+            <strong>Expiry</strong>
+            {expBadge && <span className={`badge ${expBadge.tone}`}>{expBadge.label}</span>}
+          </div>
+          <ul className="plain-list" style={{ marginTop: 10 }}>
+            {expiry.map((item) => (
+              <li key={item.id} className={item.expired ? 'error' : item.warning ? 'warn' : ''}>
+                <strong>{item.name}</strong>
+                <span className="muted small">
+                  {' · '}
+                  {item.kind === 'tls' ? 'TLS' : 'token'}
+                  {item.detail ? ` ${item.detail}` : ''}
+                  {expiryLine(item) ? ` · ${expiryLine(item)}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

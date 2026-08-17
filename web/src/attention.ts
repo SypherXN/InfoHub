@@ -4,6 +4,8 @@ import { metricNumber, hostState, timeAgo } from './format'
 import { failedServiceNames, hostServices } from './services'
 import { hostIPChanges, ipChangeIsRecent } from './ipChange'
 import { asOciData, collectOci, formatUsd, ociIsPayg, pickOciAll, reclaimLabel } from './oci'
+import { diskHealthVisible, diskIsFailed, diskIsWarning, hostDiskHealth } from './diskHealth'
+import { hostExpiry } from './expiry'
 
 export type AttentionItem = {
   id: string
@@ -206,6 +208,55 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
       })
     }
 
+    const smart = hostDiskHealth(host)
+    if (diskHealthVisible(smart)) {
+      for (const drive of smart.drives || []) {
+        const label = drive.model || drive.name || 'disk'
+        if (diskIsFailed(drive)) {
+          items.push({
+            id: `${host.id}:smart:${drive.name || label}`,
+            tone: 'error',
+            title: `${host.hostname}: ${label} failing`,
+            hostId: host.id,
+          })
+        } else if (diskIsWarning(drive)) {
+          items.push({
+            id: `${host.id}:smart:${drive.name || label}`,
+            tone: 'warn',
+            title:
+              drive.wear_percent != null && drive.wear_percent >= 80
+                ? `${host.hostname}: ${label} ${Math.round(drive.wear_percent)}% worn`
+                : `${host.hostname}: ${label} warm`,
+            hostId: host.id,
+          })
+        }
+      }
+    }
+
+    for (const exp of hostExpiry(host)) {
+      if (exp.id === 'token:fcm') continue
+      if (exp.expired || (exp.days_left != null && exp.days_left <= 7)) {
+        items.push({
+          id: `${host.id}:exp:${exp.id}`,
+          tone: 'error',
+          title: exp.expired
+            ? `${host.hostname}: ${exp.name} expired`
+            : `${host.hostname}: ${exp.name} expires in ${exp.days_left}d`,
+          hostId: host.id,
+        })
+      } else if (exp.warning) {
+        items.push({
+          id: `${host.id}:exp:${exp.id}`,
+          tone: 'warn',
+          title:
+            exp.days_left != null
+              ? `${host.hostname}: ${exp.name} expires in ${exp.days_left}d`
+              : `${host.hostname}: ${exp.name} expiring soon`,
+          hostId: host.id,
+        })
+      }
+    }
+
     const svc = hostServices(host)
     for (const name of failedServiceNames(svc).slice(0, 3)) {
       items.push({
@@ -220,6 +271,15 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
         id: `${host.id}:reboot`,
         tone: 'warn',
         title: `${host.hostname} reboot pending`,
+        hostId: host.id,
+      })
+    }
+    if ((svc?.pending_updates ?? 0) > 0) {
+      const n = svc!.pending_updates as number
+      items.push({
+        id: `${host.id}:win-updates`,
+        tone: 'warn',
+        title: n === 1 ? `${host.hostname}: 1 Windows update` : `${host.hostname}: ${n} Windows updates`,
         hostId: host.id,
       })
     }

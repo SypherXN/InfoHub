@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=infohub
 Group=infohub
+SupplementaryGroups=disk
 EnvironmentFile=/etc/infohub-agent.env
 ExecStart=/opt/infohub/infohub-agent
 Restart=on-failure
@@ -19,6 +20,7 @@ ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/infohub-agent
 PrivateTmp=true
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

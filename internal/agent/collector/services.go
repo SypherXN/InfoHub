@@ -38,6 +38,7 @@ func collectServices(now time.Time, state map[string]any) []models.MetricPoint {
 	units := append([]map[string]any{}, collectSystemdUnits()...)
 	units = append(units, collectDockerContainers()...)
 	reboot := pendingReboot()
+	pending, pendingOK := pendingWindowsUpdates()
 
 	failed := 0
 	for _, u := range units {
@@ -53,6 +54,9 @@ func collectServices(now time.Time, state map[string]any) []models.MetricPoint {
 		"pending_reboot": reboot,
 		"units":          units,
 	}
+	if pendingOK {
+		svc["pending_updates"] = pending
+	}
 	state["services"] = svc
 
 	okVal := 0.0
@@ -63,11 +67,17 @@ func collectServices(now time.Time, state map[string]any) []models.MetricPoint {
 	if reboot {
 		rebootVal = 1
 	}
-	return []models.MetricPoint{
+	metrics := []models.MetricPoint{
 		{Name: "svc.ok", Value: okVal, Unit: "bool", ObservedAt: now},
 		{Name: "svc.failed_count", Value: float64(failed), Unit: "count", ObservedAt: now},
 		{Name: "svc.pending_reboot", Value: rebootVal, Unit: "bool", ObservedAt: now},
 	}
+	if pendingOK {
+		metrics = append(metrics, models.MetricPoint{
+			Name: "svc.pending_updates", Value: float64(pending), Unit: "count", ObservedAt: now,
+		})
+	}
+	return metrics
 }
 
 func watchUnitNames() []string {

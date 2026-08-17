@@ -147,6 +147,8 @@ func Collect(now time.Time) (Snapshot, error) {
 	metrics = append(metrics, collectGPUUsage(now, state)...)
 	metrics = append(metrics, collectNetwork(now, state)...)
 	metrics = append(metrics, collectServices(now, state)...)
+	metrics = append(metrics, collectDiskHealth(now, state)...)
+	metrics = append(metrics, collectCerts(now, state)...)
 	collectHardware(state, ramBytes, diskBytes)
 
 	if len(metrics) == 0 {

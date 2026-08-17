@@ -47,4 +47,13 @@ describe('hostServices', () => {
     expect(servicesVisible(hostServices(h))).toBe(false)
     expect(servicesBadge(hostServices(h))).toBeNull()
   })
+
+  it('shows pending Windows updates', () => {
+    const h: HostSummary = {
+      ...host,
+      latest: { _state: { services: { ok: true, pending_reboot: false, pending_updates: 3, units: [] } } },
+    }
+    expect(servicesVisible(hostServices(h))).toBe(true)
+    expect(servicesBadge(hostServices(h))).toEqual({ label: '3 updates', tone: 'warn' })
+  })
 })

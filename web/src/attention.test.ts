@@ -317,6 +317,57 @@ describe('collectAttention', () => {
     expect(items.find((i) => i.title.includes('UPS on battery'))?.tone).toBe('error')
   })
 
+  it('flags failing SMART and an expiring TLS cert', () => {
+    const items = collectAttention([
+      host({
+        id: 'desk',
+        hostname: 'MT-Desktop',
+        latest: {
+          _state: {
+            disk_health: {
+              ok: false,
+              drives: [
+                { name: 'WDC', model: 'WDC HDD', health: 'unhealthy', smart: 'failed', reallocated: 4 },
+              ],
+            },
+            certs: {
+              items: [{ name: 'webmin', port: 10000, days_left: 12, expired: false, warning: true }],
+            },
+          },
+        },
+      }),
+    ])
+    const titles = items.map((i) => i.title)
+    expect(titles).toEqual(
+      expect.arrayContaining(['MT-Desktop: WDC HDD failing', 'MT-Desktop: webmin expires in 12d']),
+    )
+  })
+
+  it('flags Windows updates and a Tailscale key nearing expiry', () => {
+    const items = collectAttention([
+      host({
+        id: 'desk',
+        hostname: 'MT-Desktop',
+        latest: {
+          _state: {
+            services: { pending_updates: 3, pending_reboot: false, units: [] },
+            network: {
+              tailscale: {
+                available: true,
+                online: true,
+                key_expiry: new Date(Date.now() + 7 * 86400_000 + 3600_000).toISOString(),
+              },
+            },
+          },
+        },
+      }),
+    ])
+    const titles = items.map((i) => i.title)
+    expect(titles).toEqual(
+      expect.arrayContaining(['MT-Desktop: 3 Windows updates', 'MT-Desktop: Tailscale key expires in 7d']),
+    )
+  })
+
   it('ignores leftover OCI data when the module is disabled', () => {
     expect(
       collectAttention([
