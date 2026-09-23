@@ -236,38 +236,109 @@ def find_nvidia_smi() -> str | None:
     return None
 
 
+def parse_measure(value: Any) -> tuple[float, str] | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value), ""
+    text = str(value).strip()
+    if not text or text == "-":
+        return None
+    number = []
+    for i, ch in enumerate(text):
+        if ch == "-" and i == 0:
+            number.append(ch)
+            continue
+        if ch.isdigit() or ch == ".":
+            number.append(ch)
+            continue
+        break
+    if not number or number == ["-"]:
+        return None
+    try:
+        return float("".join(number)), text[len(number):].strip().lower()
+    except ValueError:
+        return None
+
+
+def to_mib(value: float, unit: str) -> float:
+    if unit in ("mb", "mbyte", "megabyte"):
+        return value * 1_000_000 / (1024 * 1024)
+    if unit in ("gb", "gbyte"):
+        return value * 1_000_000_000 / (1024 * 1024)
+    return value
+
+
+def gpu_from_lhm(payload: Any) -> dict[str, Any] | None:
+    """VRAM and board power from LibreHardwareMonitor, which the Windows service can read."""
+    found: dict[str, Any] = {}
+
+    def walk(node: Any, nvidia: bool) -> None:
+        if not isinstance(node, dict):
+            return
+        text = str(node.get("Text") or "")
+        sensor = str(node.get("SensorId") or node.get("SensorID") or "")
+        kind = str(node.get("Type") or "")
+        label = text.lower()
+        here = nvidia or "/gpu-nvidia/" in sensor.lower() or "nvidia" in label or "geforce" in label
+        if here and not found.get("name") and ("nvidia" in label or "geforce" in label):
+            found["name"] = text
+        measured = parse_measure(node.get("Value"))
+        if "/gpu-nvidia/" in sensor.lower() and measured is not None:
+            number, unit = measured
+            if kind.lower() == "power" and "package" in label:
+                found["power_w"] = number
+            elif kind.lower() == "smalldata" and label == "gpu memory used":
+                found["mem_used_mib"] = to_mib(number, unit)
+            elif kind.lower() == "smalldata" and label == "gpu memory total":
+                found["mem_total_mib"] = to_mib(number, unit)
+            elif kind.lower() == "smalldata" and label == "gpu memory free":
+                found["mem_free_mib"] = to_mib(number, unit)
+            elif kind.lower() == "temperature" and label == "gpu core":
+                found["temp_c"] = number
+            elif kind.lower() == "load" and label == "gpu core":
+                found["util_percent"] = number
+        for child in node.get("Children") or []:
+            walk(child, here)
+
+    walk(payload, False)
+    if found.get("mem_used_mib") is None and found.get("power_w") is None:
+        return None
+    return found
+
+
 def gpu_status() -> dict[str, Any] | None:
     smi = find_nvidia_smi()
-    if smi is None:
-        return None
-    raw = run_hidden(
-        [
-            smi,
-            "--query-gpu=name,memory.used,memory.total,memory.free,utilization.gpu,power.draw,temperature.gpu",
-            "--format=csv,noheader,nounits",
-        ]
-    )
-    if not raw:
-        return None
-    fields = [f.strip() for f in raw.splitlines()[0].split(",")]
-    if len(fields) < 7:
-        return None
+    if smi is not None:
+        raw = run_hidden(
+            [
+                smi,
+                "--query-gpu=name,memory.used,memory.total,memory.free,utilization.gpu,power.draw,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ]
+        )
+        if raw:
+            fields = [f.strip() for f in raw.splitlines()[0].split(",")]
+            if len(fields) >= 7:
+                def num(idx: int) -> float | None:
+                    try:
+                        return float(fields[idx])
+                    except (ValueError, IndexError):
+                        return None
 
-    def num(idx: int) -> float | None:
-        try:
-            return float(fields[idx])
-        except (ValueError, IndexError):
-            return None
-
-    return {
-        "name": fields[0] or None,
-        "mem_used_mib": num(1),
-        "mem_total_mib": num(2),
-        "mem_free_mib": num(3),
-        "util_percent": num(4),
-        "power_w": num(5),
-        "temp_c": num(6),
-    }
+                return {
+                    "name": fields[0] or None,
+                    "mem_used_mib": num(1),
+                    "mem_total_mib": num(2),
+                    "mem_free_mib": num(3),
+                    "util_percent": num(4),
+                    "power_w": num(5),
+                    "temp_c": num(6),
+                }
+    try:
+        return gpu_from_lhm(http_json("http://127.0.0.1:18085/data.json"))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def decode_tps(ninfer_root: str, profile: str | None) -> float | None:

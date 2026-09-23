@@ -7,6 +7,7 @@ from run import (
     PROFILES,
     classify_listen,
     decide_quality,
+    gpu_from_lhm,
     model_facts,
     parse_backend,
     parse_listening,
@@ -86,6 +87,41 @@ class ParseListening(unittest.TestCase):
     def test_ignores_remote_port(self):
         line = "  TCP    100.64.55.66:52295     100.78.169.24:8080     ESTABLISHED     33804"
         self.assertIsNone(parse_listening(line))
+
+
+class LhmGpu(unittest.TestCase):
+    def test_nvidia_vram_and_package_power(self):
+        payload = {
+            "Text": "NVIDIA GeForce RTX 5090",
+            "Children": [
+                {
+                    "Text": "GPU Package",
+                    "Type": "Power",
+                    "SensorId": "/gpu-nvidia/0/power/0",
+                    "Value": "36.7 W",
+                },
+                {
+                    "Text": "GPU Memory Used",
+                    "Type": "SmallData",
+                    "SensorId": "/gpu-nvidia/0/smalldata/1",
+                    "Value": "31092.0 MB",
+                },
+                {
+                    "Text": "GPU Core",
+                    "Type": "Power",
+                    "SensorId": "/gpu-amd/0/power/0",
+                    "Value": "49.0 W",
+                },
+            ],
+        }
+        got = gpu_from_lhm(payload)
+        self.assertIsNotNone(got)
+        self.assertEqual(got["name"], "NVIDIA GeForce RTX 5090")
+        self.assertEqual(got["power_w"], 36.7)
+        self.assertAlmostEqual(got["mem_used_mib"], 31092.0 * 1_000_000 / (1024 * 1024), places=1)
+
+    def test_ignores_tree_without_nvidia_gpu(self):
+        self.assertIsNone(gpu_from_lhm({"Text": "CPU", "Children": []}))
 
 
 class DecideQuality(unittest.TestCase):
