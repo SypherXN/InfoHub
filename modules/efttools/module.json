@@ -1,0 +1,13 @@
+{
+  "id": "efttools",
+  "version": "0.1.0",
+  "name": "EFT Tools",
+  "description": "Local health of the EFT Tools container and HTTPS frontend on this host.",
+  "ui_page_id": "efttools",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 60,
+  "timeout_seconds": 15,
+  "max_output_bytes": 16384,
+  "capabilities": ["http_probe"]
+}

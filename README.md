@@ -60,12 +60,14 @@ make release
 |--------|------|-------|
 | Fixture | `modules/fixture` | Demo/test module |
 | RustTools | `modules/rusttools` | Reads local `rusttools.db` |
+| EFT Tools | `modules/efttools` | Local container + HTTP/HTTPS health |
 | HomeBot | `modules/homebot` | Reads local `homebot.db` |
 | AMP | `modules/amp` | CubeCoders AMP panel (HTTP) |
 | playit.gg | `modules/playit` | playit.gg tunnel/agent status (HTTP) |
 | MTA Lab | `modules/mtalab` | Reads local `mta_lab.db` |
 | CyberPower UPS | `modules/cyberpower` | USB HID + PowerPanel on the PC with the UPS cable |
-| Weather | `modules/weather` | Today's conditions, AQI, UV, NWS alerts (Overview). Location is `site.json` on the API host. |
+| Kestrel | `modules/kestrel` | Local NInfer + ChatGPT Desktop status on the PC |
+| Weather | `modules/weather` | Today's conditions, AirNow AQI, UV, NWS alerts (Overview). Location is `site.json` on the API host. |
 | Commute | `modules/commute` | Home ↔ Work drive time (Overview). Origin/destination are `site.json` on the API host. |
 | OCI Free Tier | `modules/oci` | Local IMDS caps + idle-reclaim approx (OCI tab) |
 | Speedtest | `modules/speedtest` | Download/upload sample |

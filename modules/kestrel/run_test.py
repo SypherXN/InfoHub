@@ -1,0 +1,120 @@
+﻿#!/usr/bin/env python3
+"""Unit tests for the Kestrel collector. No live HTTP."""
+
+import unittest
+
+from run import (
+    PROFILES,
+    classify_listen,
+    decide_quality,
+    model_facts,
+    parse_backend,
+    parse_listening,
+    profile_from_nctx,
+)
+
+
+class ClassifyListen(unittest.TestCase):
+    def test_loopback_v4(self):
+        self.assertEqual(classify_listen("127.0.0.1:8080"), "loopback")
+
+    def test_loopback_v6(self):
+        self.assertEqual(classify_listen("[::1]:8080"), "loopback")
+
+    def test_leak(self):
+        self.assertEqual(classify_listen("0.0.0.0:8080"), "leak")
+        self.assertEqual(classify_listen("192.168.1.50:8080"), "leak")
+
+    def test_none(self):
+        self.assertIsNone(classify_listen(None))
+        self.assertIsNone(classify_listen(""))
+
+
+class ProfileFromNctx(unittest.TestCase):
+    def test_known_profiles(self):
+        self.assertEqual(profile_from_nctx(65536), "64k")
+        self.assertEqual(profile_from_nctx(150000), "150k")
+        self.assertEqual(profile_from_nctx(262144), "262k")
+        self.assertEqual(PROFILES[65536], "64k")
+
+    def test_unknown_and_bad_values(self):
+        self.assertEqual(profile_from_nctx(128000), "unknown")
+        self.assertIsNone(profile_from_nctx(None))
+        self.assertIsNone(profile_from_nctx("not-a-number"))
+
+
+class ParseBackend(unittest.TestCase):
+    def test_marker_wins_over_provider(self):
+        text = 'model_provider = "openai"\n# >>> CODEX_BACKEND ninfer # local\n'
+        self.assertEqual(parse_backend(text), "ninfer")
+
+    def test_model_provider(self):
+        text = '\n  model_provider = "shim"  \n'
+        self.assertEqual(parse_backend(text), "shim")
+
+    def test_missing_is_unknown(self):
+        self.assertEqual(parse_backend(None), "unknown")
+        self.assertEqual(parse_backend(""), "unknown")
+        self.assertEqual(parse_backend('model = "qwen3"\n'), "unknown")
+
+    def test_empty_marker_is_unknown(self):
+        self.assertEqual(parse_backend('# >>> CODEX_BACKEND   \n'), "unknown")
+
+
+class ModelFacts(unittest.TestCase):
+    def test_ninfer_catalog(self):
+        got = model_facts({"data": [{"id": "qwen3.8-27b", "max_model_len": 150000, "meta": {"n_ctx": 150000}}]})
+        self.assertTrue(got["up"])
+        self.assertEqual(got["model_id"], "qwen3.8-27b")
+        self.assertEqual(got["n_ctx"], 150000)
+
+    def test_shim_catalog(self):
+        got = model_facts({"models": [{"slug": "qwen3.8-27b", "context_window": 65536}]})
+        self.assertTrue(got["up"])
+        self.assertEqual(got["model_id"], "qwen3.8-27b")
+        self.assertEqual(got["n_ctx"], 65536)
+
+    def test_empty_is_down(self):
+        self.assertFalse(model_facts(None)["up"])
+
+
+class ParseListening(unittest.TestCase):
+    def test_listening_not_pid_column(self):
+        line = "  TCP    127.0.0.1:8080         0.0.0.0:0              LISTENING       7092"
+        self.assertEqual(parse_listening(line), ("127.0.0.1", 8080))
+
+    def test_ignores_remote_port(self):
+        line = "  TCP    100.64.55.66:52295     100.78.169.24:8080     ESTABLISHED     33804"
+        self.assertIsNone(parse_listening(line))
+
+
+class DecideQuality(unittest.TestCase):
+    def test_ok_when_all_quiet(self):
+        quality, problems = decide_quality("loopback", True, True)
+        self.assertEqual(quality, "ok")
+        self.assertEqual(problems, [])
+
+    def test_ok_when_both_down(self):
+        quality, problems = decide_quality(None, False, False)
+        self.assertEqual(quality, "ok")
+        self.assertEqual(problems, [])
+
+    def test_degraded_on_leak(self):
+        quality, problems = decide_quality("leak", False, False)
+        self.assertEqual(quality, "degraded")
+        self.assertIn("ninfer listening off loopback", problems)
+
+    def test_degraded_when_shim_down_while_ninfer_up(self):
+        quality, problems = decide_quality("loopback", True, False)
+        self.assertEqual(quality, "degraded")
+        self.assertIn("shim down while ninfer up", problems)
+
+    def test_both_problems(self):
+        quality, problems = decide_quality("leak", True, False)
+        self.assertEqual(quality, "degraded")
+        self.assertEqual(len(problems), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
+

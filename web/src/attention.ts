@@ -18,10 +18,11 @@ export type AttentionItem = {
 const MODULE_LABELS: Record<string, string> = {
   homebot: 'HomeBot',
   rusttools: 'RustTools',
+  efttools: 'EFT Tools',
   mtalab: 'MTA Lab',
 }
 
-const OVERVIEW_MODULES = ['homebot', 'mtalab', 'rusttools'] as const
+const OVERVIEW_MODULES = ['homebot', 'mtalab', 'rusttools', 'efttools'] as const
 const BACKUP_MODULES = ['homebot', 'mtalab'] as const
 const DISK_ALERT_PERCENT = 90
 const MAX_ITEMS = 8
@@ -339,6 +340,27 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
       }
     }
 
+    const kestrel = enabledView(host, 'kestrel')
+    if (kestrel) {
+      const kd = asRecord(kestrel.data) || {}
+      if (kd.listen_class === 'leak') {
+        items.push({
+          id: `${host.id}:kestrel:leak`,
+          tone: 'error',
+          title: `${host.hostname}: NInfer listening off loopback`,
+          detail: typeof kd.listen_addr === 'string' ? kd.listen_addr : undefined,
+          hostId: host.id,
+        })
+      } else if (kd.ninfer_up === false && kd.chatgpt_running) {
+        items.push({
+          id: `${host.id}:kestrel:chatgpt`,
+          tone: 'warn',
+          title: `${host.hostname}: ChatGPT open, NInfer down`,
+          hostId: host.id,
+        })
+      }
+    }
+
     for (const moduleId of OVERVIEW_MODULES) {
       const view = enabledView(host, moduleId)
       if (!view) continue
@@ -418,6 +440,29 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
             id: `${host.id}:rusttools:alarm:${alarm.id || name}`,
             tone: 'error',
             title: `${host.hostname}: ${name} triggered`,
+            hostId: host.id,
+          })
+        }
+      }
+
+      if (moduleId === 'efttools') {
+        const tls = asRecord(data.tls)
+        const days = typeof tls?.days_left === 'number' ? tls.days_left : null
+        if (tls?.expired) {
+          items.push({
+            id: `${host.id}:efttools:tls-expired`,
+            tone: 'error',
+            title: `${host.hostname}: EFT Tools TLS expired`,
+            hostId: host.id,
+          })
+        } else if (tls?.warning) {
+          items.push({
+            id: `${host.id}:efttools:tls-warning`,
+            tone: 'warn',
+            title:
+              days != null
+                ? `${host.hostname}: EFT Tools TLS expires in ${days}d`
+                : `${host.hostname}: EFT Tools TLS expiring soon`,
             hostId: host.id,
           })
         }

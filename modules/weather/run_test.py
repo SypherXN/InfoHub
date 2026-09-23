@@ -9,9 +9,11 @@ from run import (
     hourly_day_minmax,
     hourly_minmax,
     merge_settings,
+    parse_airnow,
     parse_nws_alerts,
     pollen_from_current,
     rain_chance,
+    robust_median,
     uv_category,
     wind_cardinal,
     wmo_summary,
@@ -29,8 +31,38 @@ class WeatherHelpers(unittest.TestCase):
     def test_aqi_category(self):
         self.assertEqual(aqi_category(12), "Good")
         self.assertEqual(aqi_category(54), "Moderate")
+        self.assertEqual(aqi_category(120), "Sensitive")
         self.assertEqual(aqi_category(160), "Unhealthy")
         self.assertIsNone(aqi_category(None))
+
+    def test_airnow_layer_url_has_no_raw_spaces(self):
+        from run import AIRNOW_LAYER
+
+        self.assertNotIn(" ", AIRNOW_LAYER)
+
+    def test_robust_median_drops_outlier(self):
+        self.assertEqual(robust_median([35, 37, 40, 42, 46, 204]), 40.0)
+        self.assertIsNone(robust_median([]))
+
+    def test_parse_airnow_drops_stuck_monitor(self):
+        payload = {
+            "features": [
+                {"attributes": {"OZONEPM_AQI": 35, "Latitude": 29.77, "Longitude": -95.35}},
+                {"attributes": {"OZONEPM_AQI": 40, "Latitude": 29.72, "Longitude": -95.40}},
+                {"attributes": {"OZONEPM_AQI": 37, "Latitude": 29.76, "Longitude": -95.37}},
+                {"attributes": {"OZONEPM_AQI": 42, "Latitude": 29.68, "Longitude": -95.28}},
+                {"attributes": {"OZONEPM_AQI": 46, "Latitude": 29.80, "Longitude": -95.42}},
+                {"attributes": {"OZONEPM_AQI": 204, "Latitude": 29.69, "Longitude": -95.50}},
+            ]
+        }
+        parsed = parse_airnow(payload, 29.76, -95.36)
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["source"], "airnow")
+        self.assertEqual(parsed["us_aqi"], 40)
+        self.assertEqual(parsed["category"], "Good")
+
+    def test_parse_airnow_empty(self):
+        self.assertIsNone(parse_airnow({"features": []}, 29.76, -95.36))
 
     def test_uv_category(self):
         self.assertEqual(uv_category(1.2), "Low")

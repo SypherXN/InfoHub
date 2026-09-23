@@ -68,4 +68,26 @@ describe('hostInnerTabs', () => {
     )
     expect(tabs.map((t) => t.title)).toEqual(['System', 'AMP', 'playit.gg', 'Game Access'])
   })
+
+  it('titles the EFT Tools inner tab', () => {
+    const tabs = hostInnerTabs(
+      host({
+        id: 'rt',
+        hostname: 'rusttools-a1',
+        modules: [{ id: 'efttools', enabled: true }, { id: 'rusttools', enabled: true }],
+      }),
+    )
+    expect(tabs.map((t) => t.title)).toEqual(['System', 'EFT Tools', 'RustTools'])
+  })
+
+  it('titles the Kestrel inner tab', () => {
+    const tabs = hostInnerTabs(
+      host({
+        id: 'd',
+        hostname: 'MT-Desktop',
+        modules: [{ id: 'kestrel', enabled: true }],
+      }),
+    )
+    expect(tabs.map((t) => t.title)).toEqual(['System', 'Kestrel'])
+  })
 })

@@ -480,11 +480,12 @@ button.card { cursor: pointer; width: 100%; }
   min-width: 4.8rem;
 }
 .weather-strip {
-  gap: 10px 14px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px 10px;
+  align-items: start;
 }
 .weather-strip > div {
-  flex: 0 0 auto;
   min-width: 0;
   max-width: 100%;
 }

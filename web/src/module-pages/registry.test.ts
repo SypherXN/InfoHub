@@ -10,6 +10,7 @@ describe('module page registry', () => {
     expect(ids).toContain('settings')
     expect(ids).toContain('fixture')
     expect(ids).toContain('rusttools')
+    expect(ids).toContain('efttools')
     expect(ids).toContain('homebot')
     expect(ids).toContain('amp')
     expect(ids).toContain('playit')
@@ -20,6 +21,7 @@ describe('module page registry', () => {
     expect(ids).toContain('speedtest')
     expect(ids).toContain('amp-playit')
     expect(ids).toContain('oci')
+    expect(ids).toContain('kestrel')
   })
 
   it('falls back to unsupported for unknown ids', () => {

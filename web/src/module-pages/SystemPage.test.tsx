@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import SystemPage from './SystemPage'
 import type { ModulePageProps } from './registry'
@@ -263,16 +263,18 @@ describe('SystemPage GPU usage', () => {
     expect(screen.getByText('GPU', { exact: true })).toBeInTheDocument()
     expect(screen.getByText('GPU °C')).toBeInTheDocument()
     expect(screen.getByText('48°C')).toBeInTheDocument()
-    expect(screen.getByText('GPU % (24h)')).toBeInTheDocument()
-    const cpuChart = screen.getByText('CPU % (24h)')
-    const gpuChart = screen.getByText('GPU % (24h)')
+    expect(screen.getByText('GPU % (7d)')).toBeInTheDocument()
+    const cpuChart = screen.getByText('CPU % (7d)')
+    const gpuChart = screen.getByText('GPU % (7d)')
     expect(cpuChart.closest('[data-chart-sync]')).toBe(gpuChart.closest('[data-chart-sync]'))
     expect(cpuChart.closest('[data-chart-sync]')?.className).toMatch(/chart-grid-4/)
+    expect(screen.getByText('RAM % (7d)').closest('[data-chart-sync]')).toBe(cpuChart.closest('[data-chart-sync]'))
+    expect(screen.getByText('GPU °C (7d)').closest('[data-chart-sync]')?.className).toMatch(/chart-grid-4/)
   })
 
   it('hides GPU usage on hosts without a GPU metric', () => {
     render(<SystemPage {...props()} />)
-    expect(screen.queryByText('GPU % (24h)')).not.toBeInTheDocument()
+    expect(screen.queryByText('GPU % (7d)')).not.toBeInTheDocument()
     expect(screen.queryByText('GPU °C')).not.toBeInTheDocument()
   })
 })
@@ -286,7 +288,7 @@ describe('SystemPage CPU temperature', () => {
   it('hides CPU temp when the host has no sensor', () => {
     render(<SystemPage {...props()} />)
     expect(screen.queryByText('Temp')).not.toBeInTheDocument()
-    expect(screen.queryByText('CPU °C (24h)')).not.toBeInTheDocument()
+    expect(screen.queryByText('CPU °C (7d)')).not.toBeInTheDocument()
     expect(screen.queryByText(/No CPU temperature sensor/)).not.toBeInTheDocument()
   })
 
@@ -301,7 +303,7 @@ describe('SystemPage CPU temperature', () => {
     render(<SystemPage {...props(withTemp)} />)
     expect(screen.getByText('Temp')).toBeInTheDocument()
     expect(screen.getByText('61°C')).toBeInTheDocument()
-    expect(screen.getByText('CPU °C (24h)')).toBeInTheDocument()
+    expect(screen.getByText('CPU °C (7d)')).toBeInTheDocument()
   })
 })
 
@@ -360,16 +362,42 @@ describe('SystemPage chart layout', () => {
       },
     }
     render(<SystemPage {...props(desktop)} />)
-    const grid = screen.getByText('CPU % (24h)').closest('[data-chart-sync]')
+    const grid = screen.getByText('CPU % (7d)').closest('[data-chart-sync]')
     expect(grid?.className).toMatch(/chart-grid-5/)
-    expect(screen.getByText('GPU % (24h)')).toBeInTheDocument()
-    expect(screen.getByText('RAM % (24h)')).toBeInTheDocument()
-    expect(screen.getByText('CPU °C (24h)')).toBeInTheDocument()
-    expect(screen.getByText('GPU °C (24h)')).toBeInTheDocument()
+    expect(screen.getByText('GPU % (7d)')).toBeInTheDocument()
+    expect(screen.getByText('RAM % (7d)')).toBeInTheDocument()
+    expect(screen.getByText('CPU °C (7d)')).toBeInTheDocument()
+    expect(screen.getByText('GPU °C (7d)')).toBeInTheDocument()
   })
 
   it('keeps a two-up grid when only CPU and RAM charts are present', () => {
     render(<SystemPage {...props()} />)
-    expect(screen.getByText('CPU % (24h)').closest('[data-chart-sync]')?.className).toMatch(/chart-grid-2/)
+    expect(screen.getByText('CPU % (7d)').closest('[data-chart-sync]')?.className).toMatch(/chart-grid-2/)
+  })
+
+  it('requests 7d history for CPU, GPU, RAM, and temps', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) =>
+      Response.json({ host_id: 'desktop', metric: 'x', samples: [] }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const desktop: HostSummary = {
+      ...host,
+      latest: {
+        ...host.latest,
+        'gpu.usage_percent': { value: 22 },
+        'temp.cpu_celsius': { value: 61 },
+        'temp.gpu_celsius': { value: 48 },
+      },
+    }
+    render(<SystemPage {...props(desktop)} />)
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(3)
+    })
+    const urls = fetchMock.mock.calls.map((call) => String(call[0]))
+    expect(urls.some((u) => u.includes('metric=cpu.usage_percent') && u.includes('hours=168'))).toBe(true)
+    expect(urls.some((u) => u.includes('metric=gpu.usage_percent') && u.includes('hours=168'))).toBe(true)
+    expect(urls.some((u) => u.includes('metric=mem.used_percent') && u.includes('hours=168'))).toBe(true)
+    expect(urls.some((u) => u.includes('metric=temp.cpu_celsius') && u.includes('hours=168'))).toBe(true)
+    expect(urls.some((u) => u.includes('metric=temp.gpu_celsius') && u.includes('hours=168'))).toBe(true)
   })
 })

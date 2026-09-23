@@ -28,7 +28,7 @@ The agent runs the executable with:
 - JSON on stdin: `{ "host_id": "...", "settings": {..} }`
 - JSON on stdout: `{ "quality": "ok|degraded|error", "data": {..}, "error": "..." }`
 - Hard timeout and max output size from the manifest
-- Restricted environment (`PATH`, `HOME`, `INFOHUB_MODULE_ID`) plus passthrough of project env prefixes (`RUSTTOOLS_*`, `HOMEBOT_*`, `MTA_*`, `MTALAB_*`, `AMP_*`, `PLAYIT_*`, `WEATHER_*`, `COMMUTE_*`, `OCI_*`, `CYBERPOWER_*`, `UPS_*`, `DATABASE_URL`, `INFOHUB_MODULE_*`)
+- Restricted environment (`PATH`, `HOME`, `INFOHUB_MODULE_ID`) plus passthrough of project env prefixes (`RUSTTOOLS_*`, `EFTTOOLS_*`, `HOMEBOT_*`, `MTA_*`, `MTALAB_*`, `AMP_*`, `PLAYIT_*`, `WEATHER_*`, `COMMUTE_*`, `OCI_*`, `CYBERPOWER_*`, `UPS_*`, `DATABASE_URL`, `INFOHUB_MODULE_*`)
 
 **Preferred pattern for co-located apps:** read local durable state (usually SQLite) on that VM — **do not** call the app’s HTTP API or require its API keys. The InfoHub agent is what authenticates and pushes the snapshot to the central InfoHub API.
 
@@ -54,6 +54,13 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 - UI: `web/src/module-pages/RustToolsPage.tsx` (`ui_page_id: rusttools`)
 - Setup: see [`modules/rusttools/README.md`](../modules/rusttools/README.md)
+
+### EFT Tools
+
+`modules/efttools` — local health of the EFT Tools Docker frontend on rusttools-a1 (loopback HTTP, container inspect, optional HTTPS/TLS via Caddy SNI). No Tarkov API keys.
+
+- UI: `web/src/module-pages/EftToolsPage.tsx` (`ui_page_id: efttools`)
+- Setup: see [`modules/efttools/README.md`](../modules/efttools/README.md)
 
 ### HomeBot
 
@@ -100,9 +107,16 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 - UI: `web/src/module-pages/CyberPowerPage.tsx` (`ui_page_id: cyberpower`)
 - Setup: see [`modules/cyberpower/README.md`](../modules/cyberpower/README.md)
 
+### Kestrel
+
+`modules/kestrel` — read-only status of local NInfer (loopback `:8080`), the Codex shim (`:18080`), and ChatGPT Desktop on the Windows PC. Does not start/stop the model.
+
+- UI: `web/src/module-pages/KestrelPage.tsx` (`ui_page_id: kestrel`)
+- Setup: see [`modules/kestrel/README.md`](../modules/kestrel/README.md)
+
 ### Weather
 
-`modules/weather` — Open-Meteo current conditions (high/low, wind, UV, AQI) plus NWS alerts. Home coordinates come from API `site.json`.
+`modules/weather` — Open-Meteo current conditions (high/low, wind, UV) plus NWS alerts. AQI prefers AirNow monitors over Open-Meteo CAMS. Home coordinates come from API `site.json`.
 
 - UI: Overview (`web/src/module-pages/OverviewPage.tsx`); the collector can run on any agent
 - Setup: see [`modules/weather/README.md`](../modules/weather/README.md)

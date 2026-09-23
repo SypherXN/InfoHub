@@ -128,15 +128,8 @@ function uvParts(day: WeatherDay | undefined, currentUv?: number | null, current
 function aqiTone(category?: string | null): 'ok' | 'warn' | 'error' {
   const c = (category || '').toLowerCase()
   if (c === 'good') return 'ok'
-  if (c === 'moderate') return 'warn'
+  if (c === 'moderate' || c === 'sensitive') return 'warn'
   if (!c) return 'warn'
-  return 'error'
-}
-
-function pollenTone(category?: string | null): 'ok' | 'warn' | 'error' {
-  const c = (category || '').toLowerCase()
-  if (!c || c === 'none' || c === 'low') return 'ok'
-  if (c === 'moderate') return 'warn'
   return 'error'
 }
 
@@ -247,13 +240,6 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
             {aqi?.category && <div className="muted small">{aqi.category}</div>}
           </div>
         )}
-        {isToday && pollen?.category && (
-          <div>
-            <div className="muted small">Pollen</div>
-            <div className={`big ${pollenTone(pollen.category)}`}>{pollen.category}</div>
-            {pollen.dominant && <div className="muted small">{pollen.dominant}</div>}
-          </div>
-        )}
       </div>
       <div className="muted small" style={{ marginTop: 12 }}>
         {(isToday
@@ -265,6 +251,9 @@ export function WeatherCard({ hosts }: { hosts: HostSummary[] }) {
               day?.wind_gusts_max != null &&
               (cur?.wind_gusts == null || Math.round(Number(day.wind_gusts_max)) !== Math.round(Number(cur.wind_gusts)))
                 ? `Gusts high ${Number(day.wind_gusts_max).toFixed(0)} ${windUnit}`
+                : '',
+              pollen?.category
+                ? `Pollen ${pollen.category}${pollen.dominant ? ` · ${pollen.dominant}` : ''}`
                 : '',
             ]
           : [day?.wind_gusts_max != null ? `Gusts high ${Number(day.wind_gusts_max).toFixed(0)} ${windUnit}` : ''])

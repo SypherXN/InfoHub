@@ -1,0 +1,13 @@
+{
+  "id": "kestrel",
+  "version": "0.1.0",
+  "name": "Kestrel",
+  "description": "Read-only status of the local NInfer + ChatGPT Desktop stack on MT-Desktop: loopback HTTP probes, listen classification, Codex backend, optional GPU.",
+  "ui_page_id": "kestrel",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 30,
+  "timeout_seconds": 15,
+  "max_output_bytes": 16384,
+  "capabilities": ["http_client"]
+}

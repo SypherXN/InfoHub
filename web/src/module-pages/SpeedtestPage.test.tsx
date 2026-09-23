@@ -65,7 +65,7 @@ describe('SystemPage speedtest', () => {
     const speed = screen.getByText('Speedtest')
     expect(network.compareDocumentPosition(speed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    const cpuChart = screen.getByText('CPU % (24h)')
+    const cpuChart = screen.getByText('CPU % (7d)')
     expect(cpuChart.compareDocumentPosition(network) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
     await waitFor(() => {
@@ -74,7 +74,7 @@ describe('SystemPage speedtest', () => {
     const downChart = screen.getByText('Download Mbps (7d)')
     expect(speed.compareDocumentPosition(downChart) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
-    const perfGroup = screen.getByText('CPU % (24h)').closest('[data-chart-sync]')
+    const perfGroup = screen.getByText('CPU % (7d)').closest('[data-chart-sync]')
     const speedGroup = downChart.closest('[data-chart-sync]')
     expect(perfGroup).toBeTruthy()
     expect(speedGroup).toBeTruthy()

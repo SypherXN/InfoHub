@@ -25,6 +25,7 @@ const TailscalePage = lazy(() => import('./TailscalePage'))
 const SystemPage = lazy(() => import('./SystemPage'))
 const FixturePage = lazy(() => import('./FixturePage'))
 const RustToolsPage = lazy(() => import('./RustToolsPage'))
+const EftToolsPage = lazy(() => import('./EftToolsPage'))
 const HomeBotPage = lazy(() => import('./HomeBotPage'))
 const AmpPage = lazy(() => import('./AmpPage'))
 const PlayitPage = lazy(() => import('./PlayitPage'))
@@ -33,6 +34,7 @@ const MtaLabPage = lazy(() => import('./MtaLabPage'))
 const CyberPowerPage = lazy(() => import('./CyberPowerPage'))
 const SpeedtestPage = lazy(() => import('./SpeedtestPage'))
 const OciPage = lazy(() => import('./OciPage'))
+const KestrelPage = lazy(() => import('./KestrelPage'))
 const UnsupportedModulePage = lazy(() => import('./UnsupportedModulePage'))
 
 const registry: Record<string, PageRegistration> = {
@@ -42,6 +44,7 @@ const registry: Record<string, PageRegistration> = {
   settings: { uiPageId: 'settings', title: 'Settings', component: SettingsPage },
   fixture: { uiPageId: 'fixture', title: 'Fixture', component: FixturePage },
   rusttools: { uiPageId: 'rusttools', title: 'RustTools', component: RustToolsPage },
+  efttools: { uiPageId: 'efttools', title: 'EFT Tools', component: EftToolsPage },
   homebot: { uiPageId: 'homebot', title: 'HomeBot', component: HomeBotPage },
   amp: { uiPageId: 'amp', title: 'AMP', component: AmpPage },
   playit: { uiPageId: 'playit', title: 'playit.gg', component: PlayitPage },
@@ -52,6 +55,7 @@ const registry: Record<string, PageRegistration> = {
   commute: { uiPageId: 'commute', title: 'Commute', component: CommutePage },
   speedtest: { uiPageId: 'speedtest', title: 'Speedtest', component: SpeedtestPage },
   oci: { uiPageId: 'oci', title: 'OCI', component: OciPage },
+  kestrel: { uiPageId: 'kestrel', title: 'Kestrel', component: KestrelPage },
 }
 
 export function resolvePage(uiPageId: string | undefined): PageRegistration {

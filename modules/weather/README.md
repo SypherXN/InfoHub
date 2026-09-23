@@ -1,6 +1,6 @@
 # Weather InfoHub module
 
-Uses [Open-Meteo](https://open-meteo.com/) (no API key) for current conditions, a few-day forecast, UV, and US AQI, plus [NWS](https://www.weather.gov/) alerts. Enable on any host; the dashboard shows it on **Overview**, not as a host tab. The Overview card pages days with arrows instead of stacking them.
+Uses [Open-Meteo](https://open-meteo.com/) (no API key) for current conditions, a few-day forecast, UV, and pollen, plus [NWS](https://www.weather.gov/) alerts. US AQI prefers nearby [AirNow](https://www.airnow.gov/) monitor NowCast values (public ArcGIS layer, no API key); Open-Meteo CAMS is the fallback. Enable on any host; the dashboard shows it on **Overview**, not as a host tab. The Overview card pages days with arrows instead of stacking them.
 
 Put real coordinates in the API host **site.json** (Settings → Home & work), not in git. Example values below are New York City only.
 

@@ -12,6 +12,8 @@ func metricsFromModule(payload models.ModuleDataPayload) []models.MetricPoint {
 		return metricsFromSpeedtest(payload)
 	case "cyberpower":
 		return metricsFromCyberpower(payload)
+	case "kestrel":
+		return metricsFromKestrel(payload)
 	default:
 		return nil
 	}
@@ -77,6 +79,41 @@ func metricsFromCyberpower(payload models.ModuleDataPayload) []models.MetricPoin
 	if v, ok := asFloat(battery["runtime_minutes"]); ok {
 		out = append(out, models.MetricPoint{
 			Name: "cyberpower.runtime_minutes", Value: v, Unit: "min", ObservedAt: obs,
+		})
+	}
+	return out
+}
+
+func metricsFromKestrel(payload models.ModuleDataPayload) []models.MetricPoint {
+	if payload.Data == nil {
+		return nil
+	}
+	obs := payload.ObservedAt
+	var out []models.MetricPoint
+	if v, ok := asFloat(payload.Data["decode_tps"]); ok {
+		out = append(out, models.MetricPoint{
+			Name: "kestrel.decode_tps", Value: v, Unit: "tok/s", ObservedAt: obs,
+		})
+	}
+	gpu := nestedMap(payload.Data, "gpu")
+	if v, ok := asFloat(gpu["util_percent"]); ok {
+		out = append(out, models.MetricPoint{
+			Name: "kestrel.gpu_util_percent", Value: v, Unit: "percent", ObservedAt: obs,
+		})
+	}
+	if v, ok := asFloat(gpu["mem_used_mib"]); ok {
+		out = append(out, models.MetricPoint{
+			Name: "kestrel.vram_mib", Value: v, Unit: "MiB", ObservedAt: obs,
+		})
+	}
+	if v, ok := asFloat(gpu["temp_c"]); ok {
+		out = append(out, models.MetricPoint{
+			Name: "kestrel.gpu_temp_c", Value: v, Unit: "celsius", ObservedAt: obs,
+		})
+	}
+	if v, ok := asFloat(gpu["power_w"]); ok {
+		out = append(out, models.MetricPoint{
+			Name: "kestrel.power_w", Value: v, Unit: "W", ObservedAt: obs,
 		})
 	}
 	return out

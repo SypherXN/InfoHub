@@ -1,0 +1,7 @@
+{
+  "probe_url": "http://127.0.0.1:8088/",
+  "public_host": "",
+  "container_name": "efttools-web",
+  "tls_probe_addr": "127.0.0.1",
+  "tls_probe_port": 443
+}

@@ -214,6 +214,7 @@ func passthroughEnv() []string {
 	for _, kv := range os.Environ() {
 		switch {
 		case strings.HasPrefix(kv, "RUSTTOOLS_"),
+			strings.HasPrefix(kv, "EFTTOOLS_"),
 			strings.HasPrefix(kv, "HOMEBOT_"),
 			strings.HasPrefix(kv, "AMP_"),
 			strings.HasPrefix(kv, "PLAYIT_"),

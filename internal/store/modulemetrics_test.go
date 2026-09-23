@@ -51,6 +51,38 @@ func TestMetricsFromSpeedtestDownloadOnly(t *testing.T) {
 	}
 }
 
+func TestMetricsFromKestrel(t *testing.T) {
+	now := time.Date(2026, 9, 23, 5, 15, 0, 0, time.UTC)
+	got := metricsFromModule(models.ModuleDataPayload{
+		ModuleID:   "kestrel",
+		ObservedAt: now,
+		Data: map[string]any{
+			"decode_tps": 124.5,
+			"gpu": map[string]any{
+				"util_percent": 98.0,
+				"mem_used_mib": 30899.0,
+				"temp_c":       68.0,
+				"power_w":      405.0,
+			},
+		},
+	})
+	want := map[string]float64{
+		"kestrel.decode_tps":       124.5,
+		"kestrel.gpu_util_percent": 98,
+		"kestrel.vram_mib":         30899,
+		"kestrel.gpu_temp_c":       68,
+		"kestrel.power_w":          405,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d metrics: %+v", len(got), got)
+	}
+	for _, m := range got {
+		if want[m.Name] != m.Value {
+			t.Fatalf("%s=%v want %v", m.Name, m.Value, want[m.Name])
+		}
+	}
+}
+
 func TestMetricsFromOtherModule(t *testing.T) {
 	got := metricsFromModule(models.ModuleDataPayload{
 		ModuleID: "weather",

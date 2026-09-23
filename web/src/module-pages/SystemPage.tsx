@@ -14,6 +14,14 @@ import { downsampleHistory, HISTORY_CHART_POINTS } from '../historySamples'
 import { diskHealthBadge, diskHealthVisible, diskIsFailed, diskLine, hostDiskHealth } from '../diskHealth'
 import { expiryBadge, expiryLine, expiryVisible, hostExpiry } from '../expiry'
 
+const HISTORY_7D = 168
+const AXIS_7D: Intl.DateTimeFormatOptions = {
+  month: 'numeric',
+  day: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+}
+
 type TempEntry = {
   key?: string
   celsius?: number
@@ -42,8 +50,8 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
     ;(async () => {
       try {
         const [cpu, mem, cpuTempHist, gpuTempHist, gpuUsageHist] = await Promise.all([
-          client.history(host.id, 'cpu.usage_percent', 24),
-          client.history(host.id, 'mem.used_percent', 24),
+          client.history(host.id, 'cpu.usage_percent', HISTORY_7D),
+          client.history(host.id, 'mem.used_percent', HISTORY_7D),
           loadTempHistory(host.id, 'temp.cpu_celsius'),
           loadTempHistory(host.id, 'temp.gpu_celsius'),
           loadOptionalHistory(host.id, 'gpu.usage_percent'),
@@ -80,23 +88,38 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
   }
 
   const chartCpu = useMemo(
-    () => downsampleHistory(cpuHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () =>
+      downsampleHistory(cpuHistory, HISTORY_CHART_POINTS).map((s) =>
+        historyChartPoint(s.observed_at, s.value, AXIS_7D),
+      ),
     [cpuHistory],
   )
   const chartMem = useMemo(
-    () => downsampleHistory(memHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () =>
+      downsampleHistory(memHistory, HISTORY_CHART_POINTS).map((s) =>
+        historyChartPoint(s.observed_at, s.value, AXIS_7D),
+      ),
     [memHistory],
   )
   const chartCpuTemp = useMemo(
-    () => downsampleHistory(cpuTempHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () =>
+      downsampleHistory(cpuTempHistory, HISTORY_CHART_POINTS).map((s) =>
+        historyChartPoint(s.observed_at, s.value, AXIS_7D),
+      ),
     [cpuTempHistory],
   )
   const chartGpuTemp = useMemo(
-    () => downsampleHistory(gpuTempHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () =>
+      downsampleHistory(gpuTempHistory, HISTORY_CHART_POINTS).map((s) =>
+        historyChartPoint(s.observed_at, s.value, AXIS_7D),
+      ),
     [gpuTempHistory],
   )
   const chartGpuUsage = useMemo(
-    () => downsampleHistory(gpuUsageHistory, HISTORY_CHART_POINTS).map((s) => historyChartPoint(s.observed_at, s.value)),
+    () =>
+      downsampleHistory(gpuUsageHistory, HISTORY_CHART_POINTS).map((s) =>
+        historyChartPoint(s.observed_at, s.value, AXIS_7D),
+      ),
     [gpuUsageHistory],
   )
 
@@ -281,16 +304,16 @@ export default function SystemPage({ hosts, selectedHostId, onSelectHost }: Modu
       )}
 
       <ChartSyncGroup id={`perf-${host.id}`} className={chartGridClass(chartCount)}>
-        <SimpleChartCard title="CPU % (24h)" data={chartCpu} color="#5b8cff" domain={[0, 100]} unit="%" />
+        <SimpleChartCard title="CPU % (7d)" data={chartCpu} color="#5b8cff" domain={[0, 100]} unit="%" />
         {showGpuUsage && (
-          <SimpleChartCard title="GPU % (24h)" data={chartGpuUsage} color="#38bdf8" domain={[0, 100]} unit="%" />
+          <SimpleChartCard title="GPU % (7d)" data={chartGpuUsage} color="#38bdf8" domain={[0, 100]} unit="%" />
         )}
-        <SimpleChartCard title="RAM % (24h)" data={chartMem} color="#3ecf8e" domain={[0, 100]} unit="%" />
+        <SimpleChartCard title="RAM % (7d)" data={chartMem} color="#3ecf8e" domain={[0, 100]} unit="%" />
         {showCpuTemp && (
-          <SimpleChartCard title="CPU °C (24h)" data={chartCpuTemp} color="#f0a05a" domain={['auto', 'auto']} unit="°C" />
+          <SimpleChartCard title="CPU °C (7d)" data={chartCpuTemp} color="#f0a05a" domain={['auto', 'auto']} unit="°C" />
         )}
         {showGpuTemp && (
-          <SimpleChartCard title="GPU °C (24h)" data={chartGpuTemp} color="#c084fc" domain={['auto', 'auto']} unit="°C" />
+          <SimpleChartCard title="GPU °C (7d)" data={chartGpuTemp} color="#c084fc" domain={['auto', 'auto']} unit="°C" />
         )}
       </ChartSyncGroup>
 
@@ -373,9 +396,9 @@ function Metric({ label, value, warn }: { label: string; value: string; warn?: b
   )
 }
 
-async function loadOptionalHistory(hostId: string, metric: string): Promise<HistorySample[]> {
+async function loadOptionalHistory(hostId: string, metric: string, hours = HISTORY_7D): Promise<HistorySample[]> {
   try {
-    const res = await client.history(hostId, metric, 24)
+    const res = await client.history(hostId, metric, hours)
     return res.samples || []
   } catch {
     return []
@@ -384,14 +407,14 @@ async function loadOptionalHistory(hostId: string, metric: string): Promise<Hist
 
 async function loadTempHistory(hostId: string, metric: string): Promise<HistorySample[]> {
   try {
-    const res = await client.history(hostId, metric, 24)
+    const res = await client.history(hostId, metric, HISTORY_7D)
     if (res.samples.length) return res.samples
   } catch {
     /* metric may not exist on this host */
   }
   if (metric === 'temp.cpu_celsius') {
     try {
-      const fallback = await client.history(hostId, 'temp.max_celsius', 24)
+      const fallback = await client.history(hostId, 'temp.max_celsius', HISTORY_7D)
       return fallback.samples
     } catch {
       return []

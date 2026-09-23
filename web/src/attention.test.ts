@@ -166,6 +166,33 @@ describe('collectAttention', () => {
     expect(titles).toEqual(['rusttools-a1: Rust+ FCM expired', 'rusttools-a1: Base Alarm triggered'])
   })
 
+  it('flags EFT Tools being down or TLS expiring', () => {
+    expect(
+      collectAttention([
+        host({
+          id: 'rt',
+          hostname: 'rusttools-a1',
+          modules: [{ id: 'efttools', enabled: true }],
+          module_data: {
+            efttools: view({ health: { ok: false } }, { quality: 'error', error: 'local http down' }),
+          },
+        }),
+      ]).map((i) => i.title),
+    ).toEqual(['EFT Tools on rusttools-a1: error'])
+    expect(
+      collectAttention([
+        host({
+          id: 'rt',
+          hostname: 'rusttools-a1',
+          modules: [{ id: 'efttools', enabled: true }],
+          module_data: {
+            efttools: view({ tls: { warning: true, expired: false, days_left: 9 } }),
+          },
+        }),
+      ]).map((i) => i.title),
+    ).toEqual(['rusttools-a1: EFT Tools TLS expires in 9d'])
+  })
+
   it('flags a missing or stale InfoHub database backup', () => {
     const rt = host({ id: 'rt', hostname: 'rusttools-a1' })
     expect(collectAttention([rt], { found: false, stale: true }).map((i) => i.title)).toEqual([
@@ -381,6 +408,33 @@ describe('collectAttention', () => {
         }),
       ]),
     ).toEqual([])
+  })
+
+  it('flags Kestrel listen leaks and ChatGPT open with NInfer down', () => {
+    expect(
+      collectAttention([
+        host({
+          id: 'd',
+          hostname: 'MT-Desktop',
+          modules: [{ id: 'kestrel', enabled: true }],
+          module_data: {
+            kestrel: view({ ninfer_up: true, shim_up: true, listen_class: 'leak', listen_addr: '0.0.0.0:8080' }),
+          },
+        }),
+      ]).map((i) => i.title),
+    ).toEqual(['MT-Desktop: NInfer listening off loopback'])
+    const warn = collectAttention([
+      host({
+        id: 'd',
+        hostname: 'MT-Desktop',
+        modules: [{ id: 'kestrel', enabled: true }],
+        module_data: {
+          kestrel: view({ ninfer_up: false, chatgpt_running: true, listen_class: null }),
+        },
+      }),
+    ])
+    expect(warn.map((i) => i.title)).toEqual(['MT-Desktop: ChatGPT open, NInfer down'])
+    expect(warn[0]?.tone).toBe('warn')
   })
 
   it('caps the list and puts errors first', () => {

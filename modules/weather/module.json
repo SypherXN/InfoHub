@@ -2,7 +2,7 @@
   "id": "weather",
   "version": "0.1.0",
   "name": "Weather",
-  "description": "Current weather plus a few-day forecast, AQI, UV, wind, and NWS alerts via Open-Meteo and weather.gov.",
+  "description": "Current weather plus a few-day forecast, AirNow AQI, UV, wind, and NWS alerts.",
   "ui_page_id": "weather",
   "schema_version": 3,
   "executable": "run.py",

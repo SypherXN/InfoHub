@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import sys
 import urllib.parse
@@ -12,7 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any
 
-UA = "InfoHub-weather/0.4 (https://github.com/SypherXN/InfoHub)"
+UA = "InfoHub-weather/0.5 (https://github.com/SypherXN/InfoHub)"
+AIRNOW_LAYER = (
+    "https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/"
+    "Air%20Now%20Current%20Monitor%20Data%20Public/FeatureServer/0/query"
+)
 FORECAST_DAYS = 5
 
 WMO = {
@@ -94,7 +99,7 @@ def aqi_category(v: Any) -> str | None:
     if n <= 100:
         return "Moderate"
     if n <= 150:
-        return "Unhealthy for sensitive"
+        return "Sensitive"
     if n <= 200:
         return "Unhealthy"
     if n <= 300:
@@ -345,6 +350,74 @@ def fetch_forecast(lat: float, lon: float, tz: str, temp_unit: str, wind_unit: s
     return fetch_json(url)
 
 
+def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dphi = math.radians(lat2 - lat1)
+    dlamb = math.radians(lon2 - lon1)
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlamb / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+def robust_median(values: list[float], spread: float = 80.0) -> float | None:
+    nums = sorted(v for v in values if v is not None)
+    if not nums:
+        return None
+    mid = nums[len(nums) // 2]
+    kept = [v for v in nums if abs(v - mid) <= spread]
+    if not kept:
+        kept = nums
+    kept.sort()
+    return kept[len(kept) // 2]
+
+
+def fetch_airnow(lat: float, lon: float) -> dict[str, Any]:
+    delta = 0.35
+    params = {
+        "where": "1=1",
+        "geometry": f"{lon - delta},{lat - delta},{lon + delta},{lat + delta}",
+        "geometryType": "esriGeometryEnvelope",
+        "inSR": "4326",
+        "spatialRel": "esriSpatialRelIntersects",
+        "outFields": "OZONEPM_AQI,OZONE_AQI,PM25_AQI,Latitude,Longitude",
+        "returnGeometry": "false",
+        "resultRecordCount": 40,
+        "f": "json",
+    }
+    url = AIRNOW_LAYER + "?" + urllib.parse.urlencode(params)
+    return fetch_json(url, timeout=10)
+
+
+def parse_airnow(payload: Any, lat: float, lon: float) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        return None
+    rows: list[tuple[float, float]] = []
+    for feat in payload.get("features") or []:
+        if not isinstance(feat, dict):
+            continue
+        attrs = feat.get("attributes") or {}
+        if not isinstance(attrs, dict):
+            continue
+        aqi = as_float(attrs.get("OZONEPM_AQI"))
+        if aqi is None or aqi < 0:
+            continue
+        slat = as_float(attrs.get("Latitude"))
+        slon = as_float(attrs.get("Longitude"))
+        dist = haversine_km(lat, lon, slat, slon) if slat is not None and slon is not None else 9_999.0
+        rows.append((dist, aqi))
+    if not rows:
+        return None
+    rows.sort(key=lambda row: row[0])
+    value = robust_median([aqi for _, aqi in rows[:8]])
+    if value is None:
+        return None
+    return {
+        "us_aqi": int(round(value)),
+        "category": aqi_category(value),
+        "source": "airnow",
+    }
+
+
 def fetch_air(lat: float, lon: float, tz: str) -> dict[str, Any]:
     params = {
         "latitude": lat,
@@ -407,10 +480,12 @@ def main() -> int:
     forecast: Any = None
     air: Any = None
     nws: Any = None
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    airnow: Any = None
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_fut = pool.submit(fetch_forecast, lat, lon, tz, temp_unit, wind_unit)
         a_fut = pool.submit(fetch_air, lat, lon, tz)
         n_fut = pool.submit(fetch_nws, lat, lon)
+        an_fut = pool.submit(fetch_airnow, lat, lon)
         try:
             forecast = f_fut.result()
         except Exception as e:  # noqa: BLE001
@@ -423,6 +498,10 @@ def main() -> int:
             nws = n_fut.result()
         except Exception as e:  # noqa: BLE001
             issues.append(f"nws: {e}")
+        try:
+            airnow = an_fut.result()
+        except Exception:  # noqa: BLE001
+            airnow = None
 
     if isinstance(forecast, dict):
         cur = forecast.get("current")
@@ -468,6 +547,7 @@ def main() -> int:
                 "pm25": ac.get("pm2_5"),
                 "us_aqi_pm25": ac.get("us_aqi_pm2_5"),
                 "us_aqi_ozone": ac.get("us_aqi_ozone"),
+                "source": "open-meteo",
             }
             if data["current"] is not None and uv is not None:
                 data["current"]["uv_index"] = uv
@@ -475,6 +555,10 @@ def main() -> int:
             pollen = pollen_from_current(ac)
             if pollen is not None:
                 data["pollen"] = pollen
+
+    observed = parse_airnow(airnow, lat, lon)
+    if observed:
+        data["aqi"] = observed
 
     if data["current"] is not None and data["current"].get("uv_index") is None:
         today = data.get("today") or {}

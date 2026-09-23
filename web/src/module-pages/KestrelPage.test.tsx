@@ -1,0 +1,81 @@
+﻿import { render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import type { HostSummary } from '../api'
+import KestrelPage from './KestrelPage'
+import type { ModulePageProps } from './registry'
+
+vi.mock('../api', async () => {
+  const actual = await vi.importActual<typeof import('../api')>('../api')
+  return {
+    ...actual,
+    client: {
+      ...actual.client,
+      history: vi.fn(async () => ({ host_id: 'desk', metric: 'kestrel.decode_tps', samples: [] })),
+    },
+  }
+})
+
+function host(over: Partial<HostSummary> & Pick<HostSummary, 'id' | 'hostname'>): HostSummary {
+  return {
+    last_seen_at: new Date().toISOString(),
+    stale: false,
+    ...over,
+  }
+}
+
+function pageProps(hosts: HostSummary[]): ModulePageProps {
+  return {
+    dashboard: { hosts, generated_at: new Date().toISOString(), pages: [] },
+    hosts,
+    selectedHostId: hosts[0]?.id || null,
+    onSelectHost: () => {},
+    adminMode: false,
+  }
+}
+
+describe('KestrelPage', () => {
+  it('shows empty state when nothing is reporting', () => {
+    render(<KestrelPage {...pageProps([])} />)
+    expect(screen.getByText(/not reporting yet/i)).toBeInTheDocument()
+  })
+
+  it('shows NInfer, ChatGPT, and Codex backend', () => {
+    render(
+      <KestrelPage
+        {...pageProps([
+          host({
+            id: 'desk',
+            hostname: 'MT-Desktop',
+            modules: [{ id: 'kestrel', enabled: true }],
+            module_data: {
+              kestrel: {
+                schema_version: 1,
+                quality: 'ok',
+                observed_at: new Date().toISOString(),
+                stale: false,
+                data: {
+                  ninfer_up: true,
+                  shim_up: true,
+                  listen_class: 'loopback',
+                  listen_addr: '127.0.0.1:8080',
+                  profile: '64k',
+                  vision: false,
+                  model_id: 'qwen3.8-27b',
+                  chatgpt_running: true,
+                  backend: 'ninfer',
+                  gpu: { name: 'RTX', mem_used_mib: 18000, mem_total_mib: 32768, util_percent: 40, temp_c: 62 },
+                },
+              },
+            },
+          }),
+        ])}
+      />,
+    )
+    expect(screen.getByText('MT-Desktop')).toBeInTheDocument()
+    expect(screen.getAllByText('Up')).toHaveLength(2)
+    expect(screen.getByText('Open')).toBeInTheDocument()
+    expect(screen.getByText('ninfer')).toBeInTheDocument()
+    expect(screen.getByText('64k')).toBeInTheDocument()
+    expect(screen.getByText(/RTX/)).toBeInTheDocument()
+  })
+})

@@ -1,0 +1,389 @@
+﻿#!/usr/bin/env python3
+"""InfoHub module: read-only status of the local NInfer + ChatGPT Desktop stack.
+
+Loopback HTTP probes only (NInfer /v1/models, OpenAI-compatible shim). Does not
+start/stop anything and does not read ChatGPT session tokens. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from typing import Any
+
+HTTP_TIMEOUT = 2.0
+UA = "InfoHub-kestrel/0.1"
+LOOPBACK_HOSTS = {"127.0.0.1", "::1"}
+PROFILES = {65536: "64k", 150000: "150k", 262144: "262k"}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def load_local_config() -> dict[str, Any]:
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    if not os.path.isfile(path):
+        return {}
+    with open(path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    return data if isinstance(data, dict) else {}
+
+
+def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
+    userprofile = os.environ.get("USERPROFILE") or ""
+    cfg: dict[str, Any] = {
+        "ninfer_root": os.environ.get("INFOHUB_MODULE_NINFER_ROOT") or "C:\\Tools\\ninfer",
+        "codex_config": os.environ.get("INFOHUB_MODULE_CODEX_CONFIG")
+        or (os.path.join(userprofile, ".codex", "config.toml") if userprofile else ""),
+        "models_url": os.environ.get("INFOHUB_MODULE_MODELS_URL") or "http://127.0.0.1:8080/v1/models",
+        "shim_url": os.environ.get("INFOHUB_MODULE_SHIM_URL") or "http://127.0.0.1:18080/v1/models",
+    }
+    cfg.update(load_local_config())
+    settings = stdin_obj.get("settings") or {}
+    if isinstance(settings, dict):
+        cfg.update({k: v for k, v in settings.items() if v is not None and v != ""})
+    cfg["ninfer_root"] = str(cfg.get("ninfer_root") or "C:\\Tools\\ninfer").strip()
+    cfg["codex_config"] = str(cfg.get("codex_config") or "").strip()
+    cfg["models_url"] = str(cfg.get("models_url") or "http://127.0.0.1:8080/v1/models").strip()
+    cfg["shim_url"] = str(cfg.get("shim_url") or "http://127.0.0.1:18080/v1/models").strip()
+    return cfg
+
+
+def http_json(url: str, timeout: float = HTTP_TIMEOUT) -> Any:
+    """GET loopback JSON, ignoring HTTP_PROXY so 127.0.0.1 is not sent off-box."""
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(url, method="GET", headers={"User-Agent": UA, "Accept": "application/json"})
+    with opener.open(req, timeout=timeout) as resp:
+        return json.loads(resp.read(2_000_000).decode("utf-8", errors="replace"))
+
+
+def model_facts(payload: Any) -> dict[str, Any]:
+    """Normalize NInfer `{data:[]}` and the Codex shim `{models:[]}` catalogs."""
+    out: dict[str, Any] = {"up": isinstance(payload, (dict, list))}
+    first: dict[str, Any] | None = None
+    if isinstance(payload, dict):
+        for key in ("data", "models"):
+            rows = payload.get(key)
+            if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+                first = rows[0]
+                break
+        if first is None and ("id" in payload or "slug" in payload):
+            first = payload
+    elif isinstance(payload, list) and payload and isinstance(payload[0], dict):
+        first = payload[0]
+    if not isinstance(first, dict):
+        return out
+    model_id = first.get("id") or first.get("slug")
+    if isinstance(model_id, str) and model_id:
+        out["model_id"] = model_id
+    meta = first.get("meta") if isinstance(first.get("meta"), dict) else {}
+    for candidate in (
+        first.get("n_ctx"),
+        meta.get("n_ctx"),
+        first.get("max_model_len"),
+        first.get("context_window"),
+        first.get("max_context_window"),
+    ):
+        try:
+            if candidate is not None:
+                out["n_ctx"] = int(candidate)
+                break
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def probe_models(url: str, timeout: float = HTTP_TIMEOUT) -> dict[str, Any]:
+    try:
+        return model_facts(http_json(url, timeout=timeout))
+    except Exception as e:  # noqa: BLE001
+        return {"up": False, "error": str(e)[:160]}
+
+
+def profile_from_nctx(n_ctx: Any) -> str | None:
+    try:
+        value = int(n_ctx)
+    except (TypeError, ValueError):
+        return None
+    return PROFILES.get(value, "unknown")
+
+
+def classify_listen(addr: str | None) -> str | None:
+    """Classify a netstat local-address field: loopback vs leak vs none."""
+    if not addr:
+        return None
+    host = addr.rsplit(":", 1)[0].strip("[]").lower()
+    if host in LOOPBACK_HOSTS:
+        return "loopback"
+    return "leak"
+
+
+def parse_backend(text: str | None) -> str:
+    """Extract the Codex backend from config.toml text without logging contents."""
+    if not text:
+        return "unknown"
+    marker = re.search(r"# >>> CODEX_BACKEND\s+(.+?)\s*(?:#.*|$)", text)
+    if marker:
+        return marker.group(1).strip() or "unknown"
+    match = re.search(r'^\s*model_provider\s*=\s*"([^"]+)"', text, re.MULTILINE)
+    if match:
+        return match.group(1).strip() or "unknown"
+    return "unknown"
+
+
+def decide_quality(listen_class: str | None, ninfer_up: bool, shim_up: bool) -> tuple[str, list[str]]:
+    problems: list[str] = []
+    if listen_class == "leak":
+        problems.append("ninfer listening off loopback")
+    if ninfer_up and not shim_up:
+        problems.append("shim down while ninfer up")
+    if problems:
+        return "degraded", problems
+    return "ok", []
+
+
+def run_hidden(args: list[str], timeout: float = 8.0) -> str | None:
+    env = os.environ.copy()
+    system_root = env.get("SystemRoot") or r"C:\Windows"
+    env["SystemRoot"] = system_root
+    system32 = os.path.join(system_root, "System32")
+    env["PATH"] = system32 + os.pathsep + env.get("PATH", "")
+    kwargs: dict[str, Any] = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.DEVNULL,
+        "text": True,
+        "timeout": timeout,
+        "env": env,
+    }
+    if platform.system() == "Windows":
+        kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
+    try:
+        return subprocess.run(args, **kwargs).stdout
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def parse_listening(line: str) -> tuple[str, int] | None:
+    """Windows netstat row: state is column 4 (index 3), not the PID."""
+    parts = (line or "").split()
+    if len(parts) < 4 or parts[0].upper() != "TCP":
+        return None
+    if parts[3].upper() != "LISTENING":
+        return None
+    host, sep, port_s = parts[1].rpartition(":")
+    if not sep:
+        return None
+    try:
+        port = int(port_s.strip("]"))
+    except ValueError:
+        return None
+    return host.strip("[]"), port
+
+
+def listeners(ports: set[int]) -> dict[int, list[str]]:
+    found = {port: [] for port in ports}
+    raw = run_hidden(["netstat", "-ano", "-p", "TCP"])
+    if not raw:
+        return found
+    for line in raw.splitlines():
+        parsed = parse_listening(line)
+        if parsed is None:
+            continue
+        host, port = parsed
+        if port in found:
+            found[port].append(host)
+    return found
+
+
+def chatgpt_running() -> bool:
+    if platform.system() != "Windows":
+        return False
+    raw = run_hidden(["tasklist", "/nh", "/fi", "imagename eq ChatGPT.exe"])
+    return bool(raw and "ChatGPT.exe" in raw)
+
+
+def read_profile_log(ninfer_root: str, name: str) -> dict[str, Any] | None:
+    path = os.path.join(ninfer_root, "logs", name)
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            payload = json.load(f)
+    except Exception:  # noqa: BLE001
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def find_nvidia_smi() -> str | None:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    for path in (
+        r"C:\Windows\System32\nvidia-smi.exe",
+        r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+    ):
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def gpu_status() -> dict[str, Any] | None:
+    smi = find_nvidia_smi()
+    if smi is None:
+        return None
+    raw = run_hidden(
+        [
+            smi,
+            "--query-gpu=name,memory.used,memory.total,memory.free,utilization.gpu,power.draw,temperature.gpu",
+            "--format=csv,noheader,nounits",
+        ]
+    )
+    if not raw:
+        return None
+    fields = [f.strip() for f in raw.splitlines()[0].split(",")]
+    if len(fields) < 7:
+        return None
+
+    def num(idx: int) -> float | None:
+        try:
+            return float(fields[idx])
+        except (ValueError, IndexError):
+            return None
+
+    return {
+        "name": fields[0] or None,
+        "mem_used_mib": num(1),
+        "mem_total_mib": num(2),
+        "mem_free_mib": num(3),
+        "util_percent": num(4),
+        "power_w": num(5),
+        "temp_c": num(6),
+    }
+
+
+def decode_tps(ninfer_root: str, profile: str | None) -> float | None:
+    ledger = read_profile_log(ninfer_root, "token-lifetime.json")
+    files = ledger.get("files") if isinstance(ledger, dict) else None
+    if not isinstance(files, dict):
+        return None
+    names = []
+    if profile in ("64k", "150k", "262k"):
+        names.append(f"ninfer-{profile}.err.log")
+    names.extend(name for name in files if str(name).endswith(".err.log") and name not in names)
+    for name in names:
+        rec = files.get(name)
+        if not isinstance(rec, dict):
+            continue
+        for key in ("live_tps",):
+            try:
+                if rec.get(key) is not None:
+                    return float(rec[key])
+            except (TypeError, ValueError):
+                pass
+        card = rec.get("last_card")
+        if isinstance(card, dict):
+            try:
+                if card.get("decode_tps") is not None:
+                    return float(card["decode_tps"])
+            except (TypeError, ValueError):
+                pass
+    return None
+
+
+def collect(cfg: dict[str, Any]) -> dict[str, Any]:
+    ninfer = probe_models(str(cfg["models_url"]))
+    shim = probe_models(str(cfg["shim_url"]))
+    ports = listeners({8080, 18080})
+    listen_hosts = ports.get(8080) or []
+    listen_addr = listen_hosts[0] if listen_hosts else None
+    listen_class = classify_listen(listen_addr) if listen_addr else None
+    if not ninfer["up"] and listen_hosts:
+        ninfer["up"] = True
+        if listen_class is None:
+            listen_class = "loopback" if all(classify_listen(h) == "loopback" for h in listen_hosts) else "leak"
+    if listen_hosts and any(classify_listen(h) == "leak" for h in listen_hosts):
+        listen_class = "leak"
+        listen_addr = next(h for h in listen_hosts if classify_listen(h) == "leak")
+    if not shim["up"] and ports.get(18080):
+        shim["up"] = True
+
+    model_id = ninfer.get("model_id") or shim.get("model_id")
+    n_ctx = ninfer.get("n_ctx", shim.get("n_ctx"))
+    profile = profile_from_nctx(n_ctx)
+    vision_log = read_profile_log(str(cfg["ninfer_root"]), "ninfer-vision.json")
+    vision = bool(vision_log.get("vision")) if vision_log else False
+    spec_log = read_profile_log(str(cfg["ninfer_root"]), "ninfer-spec.json")
+    dflash2 = bool(spec_log.get("dflash2")) if spec_log else False
+
+    if not ninfer["up"]:
+        profile_log = read_profile_log(str(cfg["ninfer_root"]), "ninfer-profile.json")
+        if profile_log:
+            if model_id is None and isinstance(profile_log.get("model"), str):
+                model_id = profile_log["model"]
+            if profile is None:
+                profile = profile_from_nctx(profile_log.get("n_ctx")) or profile_log.get("profile")
+                if profile not in ("64k", "150k", "262k", "unknown"):
+                    profile = None
+        if vision_log and model_id is None and isinstance(vision_log.get("model"), str):
+            model_id = vision_log["model"]
+
+    codex_path = str(cfg.get("codex_config") or "")
+    backend = "unknown"
+    if codex_path and os.path.isfile(codex_path):
+        try:
+            with open(codex_path, "r", encoding="utf-8", errors="replace") as f:
+                backend = parse_backend(f.read())
+        except OSError:
+            backend = "unknown"
+
+    quality, problems = decide_quality(listen_class, ninfer["up"], shim["up"])
+    data: dict[str, Any] = {
+        "source": "kestrel",
+        "fetched_at": utc_now(),
+        "ninfer_up": bool(ninfer["up"]),
+        "shim_up": bool(shim["up"]),
+        "listen_addr": listen_addr,
+        "listen_class": listen_class,
+        "profile": profile,
+        "vision": vision,
+        "dflash2": dflash2,
+        "decode_tps": decode_tps(str(cfg["ninfer_root"]), profile if isinstance(profile, str) else None),
+        "model_id": model_id,
+        "chatgpt_running": chatgpt_running(),
+        "backend": backend,
+        "gpu": gpu_status(),
+    }
+    return {"quality": quality, "problems": problems, "data": data}
+
+
+def main() -> int:
+    raw = sys.stdin.read().strip() or "{}"
+    try:
+        stdin_obj = json.loads(raw)
+    except json.JSONDecodeError:
+        print(json.dumps({"quality": "error", "error": "invalid stdin json", "data": {}}))
+        return 0
+
+    cfg = merge_settings(stdin_obj if isinstance(stdin_obj, dict) else {})
+    try:
+        result = collect(cfg)
+        out: dict[str, Any] = {"quality": result["quality"], "data": result["data"]}
+        if result["problems"]:
+            out["error"] = "; ".join(result["problems"][:5])
+        print(json.dumps(out))
+    except Exception as e:  # noqa: BLE001
+        print(json.dumps({"quality": "error", "error": str(e), "data": {"fetched_at": utc_now()}}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

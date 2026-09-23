@@ -157,8 +157,7 @@ describe('WeatherCard / Overview', () => {
       },
     }
     render(<WeatherCard hosts={[withPollen]} />)
-    expect(screen.getByText('Pollen')).toBeInTheDocument()
-    expect(screen.getByText('grass')).toBeInTheDocument()
+    expect(screen.getByText(/Pollen Moderate · grass/)).toBeInTheDocument()
   })
 
   it('renders above host cards on Overview when weather is enabled', () => {
