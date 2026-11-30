@@ -410,6 +410,33 @@ describe('collectAttention', () => {
     ).toEqual([])
   })
 
+  it('flags Desk listen leaks, a missing local model, and stopped remote desktop', () => {
+    const items = collectAttention([
+      host({
+        id: 'd',
+        hostname: 'MT-Desktop',
+        modules: [{ id: 'desk', enabled: true }],
+        module_data: {
+          desk: view({
+            opencode: { up: true, listen: 'leak' },
+            openchamber: { up: true, listen: 'loopback' },
+            ninfer: { up: false, http: false, loaded: false, listen: null },
+            chrome_remote_desktop: { installed: true, state: 'stopped' },
+          }),
+        },
+      }),
+    ])
+    const titles = items.map((i) => i.title)
+    expect(titles).toEqual(
+      expect.arrayContaining([
+        'MT-Desktop: OpenCode listening off loopback',
+        'MT-Desktop: local model down',
+        'MT-Desktop: Chrome Remote Desktop stopped',
+      ]),
+    )
+    expect(items.find((i) => i.title.includes('listening off loopback'))?.tone).toBe('error')
+  })
+
   it('flags Kestrel listen leaks and ChatGPT open with NInfer down', () => {
     expect(
       collectAttention([
@@ -429,11 +456,11 @@ describe('collectAttention', () => {
         hostname: 'MT-Desktop',
         modules: [{ id: 'kestrel', enabled: true }],
         module_data: {
-          kestrel: view({ ninfer_up: false, chatgpt_running: true, listen_class: null }),
+          kestrel: view({ ninfer_up: false, opencode_up: true, listen_class: null }),
         },
       }),
     ])
-    expect(warn.map((i) => i.title)).toEqual(['MT-Desktop: ChatGPT open, NInfer down'])
+    expect(warn.map((i) => i.title)).toEqual(['MT-Desktop: OpenCode open, NInfer down'])
     expect(warn[0]?.tone).toBe('warn')
   })
 

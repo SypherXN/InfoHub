@@ -1,0 +1,7 @@
+{
+  "models_url": "http://127.0.0.1:8080/v1/models",
+  "expected_model": "qwen3.8-27b",
+  "ninfer_port": 8080,
+  "opencode_db": "",
+  "service_name": "chromoting"
+}

@@ -364,6 +364,7 @@ export const SimpleChartCard = memo(function SimpleChartCard({
   unit,
   empty = 'No history yet',
   minPoints = 1,
+  yAxisWidth = 36,
 }: {
   title: string
   data: SimpleChartPoint[]
@@ -373,6 +374,7 @@ export const SimpleChartCard = memo(function SimpleChartCard({
   unit?: string
   empty?: string
   minPoints?: number
+  yAxisWidth?: number
 }) {
   const plotted = useMemo(() => breakChartGaps(data), [data])
   const { xDomain, defaultIndex } = useChartScrub(plotted)
@@ -394,7 +396,7 @@ export const SimpleChartCard = memo(function SimpleChartCard({
                 type={xKey === 'ts' ? 'number' : 'category'}
                 domain={xKey === 'ts' ? (xDomain ?? ['dataMin', 'dataMax']) : undefined}
               />
-              <YAxis domain={domain} width={36} stroke="#8b93a7" />
+              <YAxis domain={domain} width={yAxisWidth} stroke="#8b93a7" allowDecimals={false} />
               <SyncedCursor />
               <SyncedTooltip unit={unit} defaultIndex={defaultIndex} />
               <Line type={CHART_LINE_TYPE} dataKey="v" stroke={color} dot={false} activeDot={false} strokeWidth={2} connectNulls={false} isAnimationActive={false} />

@@ -35,6 +35,8 @@ const CyberPowerPage = lazy(() => import('./CyberPowerPage'))
 const SpeedtestPage = lazy(() => import('./SpeedtestPage'))
 const OciPage = lazy(() => import('./OciPage'))
 const KestrelPage = lazy(() => import('./KestrelPage'))
+const DeskPage = lazy(() => import('./DeskPage'))
+const MinecraftPage = lazy(() => import('./MinecraftPage'))
 const UnsupportedModulePage = lazy(() => import('./UnsupportedModulePage'))
 
 const registry: Record<string, PageRegistration> = {
@@ -56,6 +58,8 @@ const registry: Record<string, PageRegistration> = {
   speedtest: { uiPageId: 'speedtest', title: 'Speedtest', component: SpeedtestPage },
   oci: { uiPageId: 'oci', title: 'OCI', component: OciPage },
   kestrel: { uiPageId: 'kestrel', title: 'Kestrel', component: KestrelPage },
+  desk: { uiPageId: 'desk', title: 'Desk', component: DeskPage },
+  minecraft: { uiPageId: 'minecraft', title: 'Minecraft', component: MinecraftPage },
 }
 
 export function resolvePage(uiPageId: string | undefined): PageRegistration {

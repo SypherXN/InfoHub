@@ -39,7 +39,7 @@ describe('KestrelPage', () => {
     expect(screen.getByText(/not reporting yet/i)).toBeInTheDocument()
   })
 
-  it('shows NInfer, ChatGPT, and Codex backend', () => {
+  it('shows NInfer, OpenCode, and OpenChamber', () => {
     render(
       <KestrelPage
         {...pageProps([
@@ -61,8 +61,12 @@ describe('KestrelPage', () => {
                   profile: '64k',
                   vision: false,
                   model_id: 'qwen3.8-27b',
-                  chatgpt_running: true,
-                  backend: 'ninfer',
+                  opencode_up: true,
+                  openchamber_up: true,
+                  tokens: {
+                    session: { requests: 3, prompt: 100, output: 20, total: 120 },
+                    lifetime: { requests: 12, prompt: 1000, output: 40, total: 1040 },
+                  },
                   gpu: { name: 'RTX', mem_used_mib: 18000, mem_total_mib: 32768, util_percent: 40, temp_c: 62 },
                 },
               },
@@ -72,10 +76,11 @@ describe('KestrelPage', () => {
       />,
     )
     expect(screen.getByText('MT-Desktop')).toBeInTheDocument()
-    expect(screen.getAllByText('Up')).toHaveLength(2)
+    expect(screen.getAllByText('Up')).toHaveLength(3)
     expect(screen.getByText('Open')).toBeInTheDocument()
-    expect(screen.getByText('ninfer')).toBeInTheDocument()
-    expect(screen.getByText('64k')).toBeInTheDocument()
+    expect(screen.getByText('MTP')).toBeInTheDocument()
     expect(screen.getByText(/RTX/)).toBeInTheDocument()
+    expect(screen.getByText(/Session 120 tokens/)).toBeInTheDocument()
+    expect(screen.getByText(/All-time 1,040 tokens/)).toBeInTheDocument()
   })
 })

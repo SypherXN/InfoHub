@@ -80,6 +80,17 @@ describe('hostInnerTabs', () => {
     expect(tabs.map((t) => t.title)).toEqual(['System', 'EFT Tools', 'RustTools'])
   })
 
+  it('titles the Desk inner tab', () => {
+    const tabs = hostInnerTabs(
+      host({
+        id: 'd',
+        hostname: 'MT-Desktop',
+        modules: [{ id: 'desk', enabled: true }],
+      }),
+    )
+    expect(tabs.map((t) => t.title)).toEqual(['System', 'Desk'])
+  })
+
   it('titles the Kestrel inner tab', () => {
     const tabs = hostInnerTabs(
       host({

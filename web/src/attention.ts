@@ -340,6 +340,51 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
       }
     }
 
+    const desk = enabledView(host, 'desk')
+    if (desk) {
+      const dd = asRecord(desk.data) || {}
+      const oc = asRecord(dd.opencode)
+      const chamber = asRecord(dd.openchamber)
+      const ninfer = asRecord(dd.ninfer)
+      const crd = asRecord(dd.chrome_remote_desktop)
+      const leaks = [
+        oc?.listen === 'leak' ? 'OpenCode' : '',
+        chamber?.listen === 'leak' ? 'OpenChamber' : '',
+        ninfer?.listen === 'leak' ? 'NInfer' : '',
+      ].filter(Boolean)
+      if (leaks.length) {
+        items.push({
+          id: `${host.id}:desk:leak`,
+          tone: 'error',
+          title: `${host.hostname}: ${leaks.join(', ')} listening off loopback`,
+          hostId: host.id,
+        })
+      }
+      if (ninfer?.http === true && ninfer.loaded === false) {
+        items.push({
+          id: `${host.id}:desk:model`,
+          tone: 'warn',
+          title: `${host.hostname}: NInfer up without Qwen 3.8 27B`,
+          hostId: host.id,
+        })
+      } else if ((oc?.up || chamber?.up) && ninfer?.up === false) {
+        items.push({
+          id: `${host.id}:desk:ninfer`,
+          tone: 'warn',
+          title: `${host.hostname}: local model down`,
+          hostId: host.id,
+        })
+      }
+      if (crd?.installed && crd.state && crd.state !== 'online' && crd.state !== 'missing') {
+        items.push({
+          id: `${host.id}:desk:crd`,
+          tone: 'warn',
+          title: `${host.hostname}: Chrome Remote Desktop ${String(crd.state)}`,
+          hostId: host.id,
+        })
+      }
+    }
+
     const kestrel = enabledView(host, 'kestrel')
     if (kestrel) {
       const kd = asRecord(kestrel.data) || {}
@@ -351,11 +396,11 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
           detail: typeof kd.listen_addr === 'string' ? kd.listen_addr : undefined,
           hostId: host.id,
         })
-      } else if (kd.ninfer_up === false && kd.chatgpt_running) {
+      } else if (kd.ninfer_up === false && (kd.opencode_up || kd.openchamber_up)) {
         items.push({
-          id: `${host.id}:kestrel:chatgpt`,
+          id: `${host.id}:kestrel:client`,
           tone: 'warn',
-          title: `${host.hostname}: ChatGPT open, NInfer down`,
+          title: `${host.hostname}: OpenCode open, NInfer down`,
           hostId: host.id,
         })
       }

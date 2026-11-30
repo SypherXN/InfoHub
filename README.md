@@ -66,6 +66,7 @@ make release
 | playit.gg | `modules/playit` | playit.gg tunnel/agent status (HTTP) |
 | MTA Lab | `modules/mtalab` | Reads local `mta_lab.db` |
 | CyberPower UPS | `modules/cyberpower` | USB HID + PowerPanel on the PC with the UPS cable |
+| Desk | `modules/desk` | OpenCode, OpenChamber, Chrome Remote Desktop, and local NInfer status on the PC |
 | Kestrel | `modules/kestrel` | Local NInfer + ChatGPT Desktop status on the PC |
 | Weather | `modules/weather` | Today's conditions, AirNow AQI, UV, NWS alerts (Overview). Location is `site.json` on the API host. |
 | Commute | `modules/commute` | Home ↔ Work drive time (Overview). Origin/destination are `site.json` on the API host. |

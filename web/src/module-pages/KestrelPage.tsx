@@ -14,6 +14,14 @@ type GpuInfo = {
   temp_c?: number | null
 }
 
+type TokenTotals = {
+  requests?: number
+  prompt?: number
+  output?: number
+  cache?: number
+  total?: number
+}
+
 export type KestrelData = {
   source?: string
   fetched_at?: string
@@ -25,8 +33,13 @@ export type KestrelData = {
   vision?: boolean
   dflash2?: boolean
   decode_tps?: number | null
+  tokens?: {
+    session?: TokenTotals
+    lifetime?: TokenTotals
+  }
   model_id?: string | null
-  chatgpt_running?: boolean
+  opencode_up?: boolean
+  openchamber_up?: boolean
   backend?: string | null
   gpu?: GpuInfo | null
 }
@@ -51,7 +64,6 @@ function gpuLine(gpu?: GpuInfo | null): string | null {
 }
 
 const WINDOW_MS = 3 * 60 * 1000
-const AXIS_3M: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit', second: '2-digit' }
 
 const CHARTS: Array<{
   metric: string
@@ -61,16 +73,16 @@ const CHARTS: Array<{
   scale?: number
   domain: (max: number) => [number, number]
 }> = [
-  { metric: 'gpu.usage_percent', title: 'GPU utilization (3m)', color: '#55c7e8', unit: '%', domain: () => [0, 100] },
-  { metric: 'kestrel.vram_mib', title: 'VRAM allocation (3m)', color: '#b092ff', unit: 'GB', scale: 1 / 1024, domain: (max) => [0, Math.max(32, max * 1.12)] },
-  { metric: 'temp.gpu_celsius', title: 'GPU temperature (3m)', color: '#f5a262', unit: '°C', domain: () => [20, 100] },
-  { metric: 'kestrel.power_w', title: 'Board power (3m)', color: '#f2c66d', unit: 'W', domain: () => [0, 600] },
-  { metric: 'kestrel.decode_tps', title: 'Local decode (3m)', color: '#54d69a', unit: 'tok/s', domain: (max) => [0, Math.max(200, max * 1.12)] },
+  { metric: 'kestrel.gpu_util_percent', title: 'GPU utilization', color: '#55c7e8', unit: '%', domain: () => [0, 100] },
+  { metric: 'kestrel.vram_mib', title: 'VRAM allocation', color: '#b092ff', unit: 'GB', scale: 1 / 1024, domain: (max) => [0, Math.max(32, max * 1.12)] },
+  { metric: 'kestrel.gpu_temp_c', title: 'GPU temperature', color: '#f5a262', unit: '°C', domain: () => [20, 100] },
+  { metric: 'kestrel.power_w', title: 'Board power', color: '#f2c66d', unit: 'W', domain: () => [0, 600] },
+  { metric: 'kestrel.decode_tps', title: 'Local decode throughput', color: '#54d69a', unit: 'tok/s', domain: (max) => [0, Math.max(200, max * 1.12)] },
 ]
 
 async function loadMetric(hostId: string, metric: string): Promise<HistorySample[]> {
   try {
-    const res = await client.history(hostId, metric, 1, 200)
+    const res = await client.history(hostId, metric, 1, 400)
     const cutoff = Date.now() - WINDOW_MS
     return (res.samples || []).filter((s) => new Date(s.observed_at).getTime() >= cutoff)
   } catch {
@@ -78,8 +90,14 @@ async function loadMetric(hostId: string, metric: string): Promise<HistorySample
   }
 }
 
-function chartData(samples: HistorySample[], scale = 1) {
-  return samples.map((s) => historyChartPoint(s.observed_at, s.value * scale, AXIS_3M))
+function chartData(samples: HistorySample[], scale = 1, now = Date.now()) {
+  const start = now - WINDOW_MS
+  const points = samples.map((s) => historyChartPoint(s.observed_at, s.value * scale, { minute: '2-digit', second: '2-digit' }))
+  return [
+    { ts: start, t: '-3:00', v: null },
+    ...points,
+    { ts: now, t: 'now', v: null },
+  ]
 }
 
 function chartDomain(chart: (typeof CHARTS)[number], samples: HistorySample[]): [number, number] {
@@ -97,7 +115,7 @@ export default function KestrelPage({ hosts, moduleId = 'kestrel' }: ModulePageP
     <div className="page">
       <header className="page-header">
         <h1>Kestrel</h1>
-        <p className="muted">Local NInfer and ChatGPT Desktop on this PC</p>
+        <p className="muted">Local NInfer, OpenCode, and OpenChamber on this PC</p>
       </header>
 
       {views.length === 0 && (
@@ -114,26 +132,37 @@ export default function KestrelPage({ hosts, moduleId = 'kestrel' }: ModulePageP
   )
 }
 
+function tokenLine(label: string, totals?: TokenTotals): string | null {
+  if (!totals || (totals.requests == null && totals.total == null)) return null
+  const total = Math.round(totals.total || 0).toLocaleString()
+  const prompt = Math.round(totals.prompt || 0).toLocaleString()
+  const output = Math.round(totals.output || 0).toLocaleString()
+  const requests = Math.round(totals.requests || 0).toLocaleString()
+  return `${label} ${total} tokens · ${prompt} prompt · ${output} output · ${requests} req`
+}
+
 function KestrelCard({ host, view }: { host: HostSummary; view: ModuleDataView }) {
   const data = (view.data || {}) as KestrelData
   const [history, setHistory] = useState<Record<string, HistorySample[]>>({})
 
   useEffect(() => {
     let cancelled = false
-    ;(async () => {
+    const load = async () => {
       const rows = await Promise.all(CHARTS.map((c) => loadMetric(host.id, c.metric)))
-      if (!cancelled) {
-        const next: Record<string, HistorySample[]> = {}
-        CHARTS.forEach((c, i) => {
-          next[c.metric] = rows[i]
-        })
-        setHistory(next)
-      }
-    })()
+      if (cancelled) return
+      const next: Record<string, HistorySample[]> = {}
+      CHARTS.forEach((c, i) => {
+        next[c.metric] = rows[i]
+      })
+      setHistory(next)
+    }
+    load()
+    const timer = window.setInterval(load, 15000)
     return () => {
       cancelled = true
+      window.clearInterval(timer)
     }
-  }, [host.id])
+  }, [host.id, view.observed_at])
 
   const charts = useMemo(
     () =>
@@ -165,9 +194,9 @@ function KestrelCard({ host, view }: { host: HostSummary; view: ModuleDataView }
           <Stat label="Profile" value={data.profile || '—'} />
           <Stat label="Vision" value={data.vision ? 'On' : 'Off'} />
           <Stat label="Spec" value={data.dflash2 ? 'DFlash2' : 'MTP'} />
+          <Stat label="OpenCode" value={data.opencode_up ? 'Up' : 'Down'} ok={!!data.opencode_up} />
+          <Stat label="OpenChamber" value={data.openchamber_up ? 'Open' : 'Closed'} ok={!!data.openchamber_up} />
           <Stat label="Decode" value={data.decode_tps != null ? `${Number(data.decode_tps).toFixed(0)} tok/s` : '—'} />
-          <Stat label="ChatGPT" value={data.chatgpt_running ? 'Open' : 'Off'} ok={data.chatgpt_running} />
-          <Stat label="Codex" value={data.backend || 'unknown'} />
           <Stat
             label="Listen"
             value={data.listen_class || '—'}
@@ -179,6 +208,12 @@ function KestrelCard({ host, view }: { host: HostSummary; view: ModuleDataView }
           <div className="muted small" style={{ marginTop: 12 }}>
             {gpu}
             {data.listen_addr ? ` · ${data.listen_addr}` : ''}
+          </div>
+        )}
+        {(tokenLine('Session', data.tokens?.session) || tokenLine('All-time', data.tokens?.lifetime)) && (
+          <div className="muted small" style={{ marginTop: 8 }}>
+            {tokenLine('Session', data.tokens?.session) && <div>{tokenLine('Session', data.tokens?.session)}</div>}
+            {tokenLine('All-time', data.tokens?.lifetime) && <div>{tokenLine('All-time', data.tokens?.lifetime)}</div>}
           </div>
         )}
         {!gpu && data.listen_addr && (
@@ -199,8 +234,9 @@ function KestrelCard({ host, view }: { host: HostSummary; view: ModuleDataView }
             color={c.color}
             domain={c.domain}
             unit={c.unit}
-            minPoints={2}
-            empty="No history yet"
+            yAxisWidth={48}
+            minPoints={1}
+            empty="Collecting telemetry…"
           />
         ))}
       </ChartSyncGroup>

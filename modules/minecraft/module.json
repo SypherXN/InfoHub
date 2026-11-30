@@ -1,0 +1,13 @@
+{
+  "id": "minecraft",
+  "version": "0.1.0",
+  "name": "Minecraft",
+  "description": "Status of the Minecraft server on mcf-server: server list ping, java process, latest.log counts, and crash reports.",
+  "ui_page_id": "minecraft",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 30,
+  "timeout_seconds": 15,
+  "max_output_bytes": 16384,
+  "capabilities": ["tcp_client", "local_file_read"]
+}

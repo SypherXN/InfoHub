@@ -107,12 +107,26 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 - UI: `web/src/module-pages/CyberPowerPage.tsx` (`ui_page_id: cyberpower`)
 - Setup: see [`modules/cyberpower/README.md`](../modules/cyberpower/README.md)
 
+### Desk
+
+`modules/desk` — read-only status of OpenCode, OpenChamber, Chrome Remote Desktop, and local NInfer (`qwen3.8-27b` by default) on the Windows PC. Does not start or stop anything. Session titles are not collected.
+
+- UI: `web/src/module-pages/DeskPage.tsx` (`ui_page_id: desk`)
+- Setup: see [`modules/desk/README.md`](../modules/desk/README.md)
+
 ### Kestrel
 
 `modules/kestrel` — read-only status of local NInfer (loopback `:8080`), the Codex shim (`:18080`), and ChatGPT Desktop on the Windows PC. Does not start/stop the model.
 
 - UI: `web/src/module-pages/KestrelPage.tsx` (`ui_page_id: kestrel`)
 - Setup: see [`modules/kestrel/README.md`](../modules/kestrel/README.md)
+
+### Minecraft
+
+`modules/minecraft` — status of the Sakura/Paper Minecraft server on mcf-server: server list ping (version, MOTD, players, latency), `java.exe` process (pid, uptime, working set), `latest.log` ERROR/WARN/"Can't keep up!" counts and last error, and crash-report count/mtime. Reads only `server-ip`, `server-port`, and `max-players` from `server.properties`; no RCON.
+
+- UI: `web/src/module-pages/MinecraftPage.tsx` (`ui_page_id: minecraft`)
+- Setup: see [`modules/minecraft/README.md`](../modules/minecraft/README.md)
 
 ### Weather
 

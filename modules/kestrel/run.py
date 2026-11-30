@@ -1,8 +1,7 @@
 ﻿#!/usr/bin/env python3
-"""InfoHub module: read-only status of the local NInfer + ChatGPT Desktop stack.
+"""InfoHub module: read-only status of the local NInfer, OpenCode, and OpenChamber stack.
 
-Loopback HTTP probes only (NInfer /v1/models, OpenAI-compatible shim). Does not
-start/stop anything and does not read ChatGPT session tokens. Stdlib only.
+Loopback HTTP probes only. Does not start or stop anything. Stdlib only.
 """
 
 from __future__ import annotations
@@ -204,11 +203,21 @@ def listeners(ports: set[int]) -> dict[int, list[str]]:
     return found
 
 
-def chatgpt_running() -> bool:
+def client_apps() -> dict[str, bool]:
+    """Whether opencode.exe and OpenChamber.exe are running. False off Windows."""
+    found = {"opencode": False, "openchamber": False}
     if platform.system() != "Windows":
-        return False
-    raw = run_hidden(["tasklist", "/nh", "/fi", "imagename eq ChatGPT.exe"])
-    return bool(raw and "ChatGPT.exe" in raw)
+        return found
+    raw = run_hidden(["tasklist", "/FO", "CSV", "/NH"])
+    if not raw:
+        return found
+    for line in raw.splitlines():
+        name = line.split(",", 1)[0].strip().strip('"').lower()
+        if name == "opencode.exe":
+            found["opencode"] = True
+        elif name == "openchamber.exe":
+            found["openchamber"] = True
+    return found
 
 
 def read_profile_log(ninfer_root: str, name: str) -> dict[str, Any] | None:
@@ -341,33 +350,62 @@ def gpu_status() -> dict[str, Any] | None:
         return None
 
 
-def decode_tps(ninfer_root: str, profile: str | None) -> float | None:
+def empty_tokens() -> dict[str, int]:
+    return {"requests": 0, "prompt": 0, "output": 0, "cache": 0, "total": 0}
+
+
+def record_tokens(rec: Any) -> dict[str, int]:
+    if not isinstance(rec, dict):
+        return empty_tokens()
+    prompt = int(round(float(rec.get("prompt") or 0)))
+    output = int(round(float(rec.get("output") or 0)))
+    return {
+        "requests": int(rec.get("requests") or 0),
+        "prompt": prompt,
+        "output": output,
+        "cache": int(round(float(rec.get("cache") or 0))),
+        "total": prompt + output,
+    }
+
+
+def merge_tokens(parts: list[dict[str, int]]) -> dict[str, int]:
+    out = empty_tokens()
+    for part in parts:
+        for key in out:
+            out[key] += int(part.get(key) or 0)
+    out["total"] = out["prompt"] + out["output"]
+    return out
+
+
+def token_snapshot(ninfer_root: str, profile: str | None) -> dict[str, Any]:
+    """Session counts for the running profile, plus all-time counts, matching Kestrel."""
     ledger = read_profile_log(ninfer_root, "token-lifetime.json")
     files = ledger.get("files") if isinstance(ledger, dict) else None
     if not isinstance(files, dict):
-        return None
+        return {"session": empty_tokens(), "lifetime": empty_tokens(), "decode_tps": None}
     names = []
     if profile in ("64k", "150k", "262k"):
-        names.append(f"ninfer-{profile}.err.log")
-    names.extend(name for name in files if str(name).endswith(".err.log") and name not in names)
-    for name in names:
-        rec = files.get(name)
-        if not isinstance(rec, dict):
-            continue
-        for key in ("live_tps",):
-            try:
-                if rec.get(key) is not None:
-                    return float(rec[key])
-            except (TypeError, ValueError):
-                pass
-        card = rec.get("last_card")
-        if isinstance(card, dict):
-            try:
-                if card.get("decode_tps") is not None:
-                    return float(card["decode_tps"])
-            except (TypeError, ValueError):
-                pass
-    return None
+        names = [
+            f"ninfer-{profile}.err.log",
+            f"ninfer-{profile}.out.log",
+            f"ninfer-{profile}.requests.jsonl",
+            "shim-usage.jsonl",
+        ]
+    session = merge_tokens([record_tokens(files.get(name)) for name in names])
+    lifetime = merge_tokens([record_tokens(rec) for rec in files.values()])
+    decode = None
+    active = files.get(f"ninfer-{profile}.err.log") if profile else None
+    if isinstance(active, dict):
+        try:
+            if active.get("live_tps") is not None:
+                decode = float(active["live_tps"])
+            else:
+                card = active.get("last_card")
+                if isinstance(card, dict) and card.get("decode_tps") is not None:
+                    decode = float(card["decode_tps"])
+        except (TypeError, ValueError):
+            decode = None
+    return {"session": session, "lifetime": lifetime, "decode_tps": decode}
 
 
 def collect(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -416,6 +454,8 @@ def collect(cfg: dict[str, Any]) -> dict[str, Any]:
         except OSError:
             backend = "unknown"
 
+    tokens = token_snapshot(str(cfg["ninfer_root"]), profile if isinstance(profile, str) else None)
+    apps = client_apps()
     quality, problems = decide_quality(listen_class, ninfer["up"], shim["up"])
     data: dict[str, Any] = {
         "source": "kestrel",
@@ -427,9 +467,11 @@ def collect(cfg: dict[str, Any]) -> dict[str, Any]:
         "profile": profile,
         "vision": vision,
         "dflash2": dflash2,
-        "decode_tps": decode_tps(str(cfg["ninfer_root"]), profile if isinstance(profile, str) else None),
+        "decode_tps": tokens["decode_tps"],
+        "tokens": {"session": tokens["session"], "lifetime": tokens["lifetime"]},
         "model_id": model_id,
-        "chatgpt_running": chatgpt_running(),
+        "opencode_up": apps["opencode"],
+        "openchamber_up": apps["openchamber"],
         "backend": backend,
         "gpu": gpu_status(),
     }

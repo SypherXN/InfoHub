@@ -1,13 +1,13 @@
 ﻿# Kestrel InfoHub module
 
-Read-only status of the local **NInfer + ChatGPT Desktop** stack on MT-Desktop. Loopback HTTP probes only (`/v1/models` on NInfer and the OpenAI-compatible shim). It does **not** start/stop the model, does **not** read ChatGPT session tokens, and does **not** copy `C:\Tools\ninfer\stack-tray.py`. Stdlib only.
+Read-only status of local NInfer, the Codex shim, OpenCode, and OpenChamber on the Windows PC.
 
 ## What it collects
 
 - `ninfer_up` / `shim_up`: GET `models_url` / `shim_url` (2s timeout each); up when the JSON body has an `id` or `data` key.
 - `model_id` + `profile`: first model id and `n_ctx` / `meta.n_ctx` / `max_model_len`, mapped to `64k` / `150k` / `262k` / `unknown`.
 - `listen_addr` / `listen_class`: Windows `netstat -ano` (no window) — port 8080 listen classified as `loopback` (127.0.0.1 / ::1) or `leak`.
-- `chatgpt_running`: Windows `tasklist` for `ChatGPT.exe` (false off-Windows).
+- `opencode_up` / `openchamber_up`: Windows `tasklist` for `opencode.exe` and `OpenChamber.exe`.
 - Profile/vision fallback from `ninfer_root\logs\ninfer-profile.json` and `ninfer-vision.json` when HTTP is down.
 - `backend`: Codex backend from `codex_config` (`model_provider = "..."` or `# >>> CODEX_BACKEND ...` marker). Never logs file contents.
 - Optional `gpu`: one `nvidia-smi` query (name, memory used/total/free, utilization, power, temperature); skipped if `nvidia-smi` is missing.

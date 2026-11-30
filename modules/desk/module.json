@@ -1,0 +1,13 @@
+{
+  "id": "desk",
+  "version": "0.1.0",
+  "name": "Desk",
+  "description": "Read-only status of OpenCode, OpenChamber, Chrome Remote Desktop, and local NInfer on the Windows PC. Does not start or stop anything.",
+  "ui_page_id": "desk",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 15,
+  "timeout_seconds": 20,
+  "max_output_bytes": 16384,
+  "capabilities": ["http_client"]
+}

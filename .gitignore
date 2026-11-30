@@ -11,6 +11,7 @@ web/dist/
 *.log
 .env
 /tmp/
+/ssh-info/
 /site.json
 modules/**/config.json
 modules/**/*.pem
@@ -20,3 +21,5 @@ modules/speedtest/speedtest
 modules/speedtest/speedtest.exe
 __pycache__/
 *.pyc
+/go-model-usage.json
+/opencode-usage.json

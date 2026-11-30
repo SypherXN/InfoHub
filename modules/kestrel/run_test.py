@@ -12,6 +12,7 @@ from run import (
     parse_backend,
     parse_listening,
     profile_from_nctx,
+    token_snapshot,
 )
 
 
@@ -122,6 +123,29 @@ class LhmGpu(unittest.TestCase):
 
     def test_ignores_tree_without_nvidia_gpu(self):
         self.assertIsNone(gpu_from_lhm({"Text": "CPU", "Children": []}))
+
+
+class TokenSnapshot(unittest.TestCase):
+    def test_session_is_active_profile_and_lifetime_includes_archives(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as root:
+            os.makedirs(os.path.join(root, "logs"))
+            with open(os.path.join(root, "logs", "token-lifetime.json"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    '{"files":{'
+                    '"ninfer-150k.err.log":{"requests":2,"prompt":100,"output":20,"cache":5,"live_tps":40},'
+                    '"ninfer-262k.err.log":{"requests":9,"prompt":900,"output":90,"cache":1,"live_tps":9},'
+                    '"shim-usage.jsonl":{"requests":1,"prompt":10,"output":4,"cache":0}'
+                    "}}"
+                )
+            got = token_snapshot(root, "150k")
+        self.assertEqual(got["decode_tps"], 40.0)
+        self.assertEqual(got["session"]["requests"], 3)
+        self.assertEqual(got["session"]["total"], 134)
+        self.assertEqual(got["lifetime"]["requests"], 12)
+        self.assertEqual(got["lifetime"]["total"], 1124)
 
 
 class DecideQuality(unittest.TestCase):

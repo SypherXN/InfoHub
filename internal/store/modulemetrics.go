@@ -14,6 +14,8 @@ func metricsFromModule(payload models.ModuleDataPayload) []models.MetricPoint {
 		return metricsFromCyberpower(payload)
 	case "kestrel":
 		return metricsFromKestrel(payload)
+	case "desk":
+		return metricsFromDesk(payload)
 	default:
 		return nil
 	}
@@ -115,6 +117,48 @@ func metricsFromKestrel(payload models.ModuleDataPayload) []models.MetricPoint {
 		out = append(out, models.MetricPoint{
 			Name: "kestrel.power_w", Value: v, Unit: "W", ObservedAt: obs,
 		})
+	}
+	return out
+}
+
+func metricsFromDesk(payload models.ModuleDataPayload) []models.MetricPoint {
+	if payload.Data == nil {
+		return nil
+	}
+	obs := payload.ObservedAt
+	oc := nestedMap(payload.Data, "opencode")
+	ch := nestedMap(payload.Data, "openchamber")
+	crd := nestedMap(payload.Data, "chrome_remote_desktop")
+	ni := nestedMap(payload.Data, "ninfer")
+	sessions := nestedMap(oc, "sessions")
+	var out []models.MetricPoint
+	addBool := func(name string, v any) {
+		b, ok := v.(bool)
+		if !ok {
+			return
+		}
+		val := 0.0
+		if b {
+			val = 1
+		}
+		out = append(out, models.MetricPoint{Name: name, Value: val, Unit: "bool", ObservedAt: obs})
+	}
+	addBool("desk.opencode_up", oc["up"])
+	addBool("desk.openchamber_up", ch["up"])
+	addBool("desk.ninfer_up", ni["up"])
+	addBool("desk.ninfer_loaded", ni["loaded"])
+	if state, ok := crd["state"].(string); ok && state != "" {
+		val := 0.0
+		if state == "online" {
+			val = 1
+		}
+		out = append(out, models.MetricPoint{Name: "desk.crd_up", Value: val, Unit: "bool", ObservedAt: obs})
+	}
+	if v, ok := asFloat(sessions["open"]); ok {
+		out = append(out, models.MetricPoint{Name: "desk.opencode_open", Value: v, Unit: "count", ObservedAt: obs})
+	}
+	if v, ok := asFloat(sessions["busy"]); ok {
+		out = append(out, models.MetricPoint{Name: "desk.opencode_busy", Value: v, Unit: "count", ObservedAt: obs})
 	}
 	return out
 }

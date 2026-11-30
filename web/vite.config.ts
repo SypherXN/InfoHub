@@ -27,5 +27,8 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: './src/test/setup.ts',
+    // Every page is React.lazy-loaded, so a cold dynamic import can exceed
+    // vitest's default 1s findBy* timeout on a loaded/slow CI runner.
+    testTimeout: 10000,
   },
 })

@@ -22,6 +22,8 @@ describe('module page registry', () => {
     expect(ids).toContain('amp-playit')
     expect(ids).toContain('oci')
     expect(ids).toContain('kestrel')
+    expect(ids).toContain('desk')
+    expect(ids).toContain('minecraft')
   })
 
   it('falls back to unsupported for unknown ids', () => {

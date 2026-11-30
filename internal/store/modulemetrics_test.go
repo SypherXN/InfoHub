@@ -83,6 +83,40 @@ func TestMetricsFromKestrel(t *testing.T) {
 	}
 }
 
+func TestMetricsFromDesk(t *testing.T) {
+	now := time.Date(2026, 10, 4, 8, 0, 0, 0, time.UTC)
+	got := metricsFromModule(models.ModuleDataPayload{
+		ModuleID:   "desk",
+		ObservedAt: now,
+		Data: map[string]any{
+			"opencode": map[string]any{
+				"up": true,
+				"sessions": map[string]any{"open": 2.0, "busy": 1.0},
+			},
+			"openchamber":            map[string]any{"up": true},
+			"chrome_remote_desktop":  map[string]any{"state": "online"},
+			"ninfer":                 map[string]any{"up": true, "loaded": false},
+		},
+	})
+	want := map[string]float64{
+		"desk.opencode_up":     1,
+		"desk.openchamber_up":  1,
+		"desk.ninfer_up":       1,
+		"desk.ninfer_loaded":   0,
+		"desk.crd_up":          1,
+		"desk.opencode_open":   2,
+		"desk.opencode_busy":   1,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d metrics: %+v", len(got), got)
+	}
+	for _, m := range got {
+		if want[m.Name] != m.Value {
+			t.Fatalf("%s=%v want %v", m.Name, m.Value, want[m.Name])
+		}
+	}
+}
+
 func TestMetricsFromOtherModule(t *testing.T) {
 	got := metricsFromModule(models.ModuleDataPayload{
 		ModuleID: "weather",
