@@ -410,7 +410,7 @@ describe('collectAttention', () => {
     ).toEqual([])
   })
 
-  it('flags Desk listen leaks, a missing local model, and stopped remote desktop', () => {
+  it('flags Desk listen leaks and stopped remote desktop, but not offline NInfer', () => {
     const items = collectAttention([
       host({
         id: 'd',
@@ -427,17 +427,14 @@ describe('collectAttention', () => {
       }),
     ])
     const titles = items.map((i) => i.title)
-    expect(titles).toEqual(
-      expect.arrayContaining([
-        'MT-Desktop: OpenCode listening off loopback',
-        'MT-Desktop: local model down',
-        'MT-Desktop: Chrome Remote Desktop stopped',
-      ]),
-    )
+    expect(titles).toEqual([
+      'MT-Desktop: OpenCode listening off loopback',
+      'MT-Desktop: Chrome Remote Desktop stopped',
+    ])
     expect(items.find((i) => i.title.includes('listening off loopback'))?.tone).toBe('error')
   })
 
-  it('flags Kestrel listen leaks and ChatGPT open with NInfer down', () => {
+  it('flags Kestrel listen leaks, but not offline NInfer while OpenCode is open', () => {
     expect(
       collectAttention([
         host({
@@ -460,8 +457,7 @@ describe('collectAttention', () => {
         },
       }),
     ])
-    expect(warn.map((i) => i.title)).toEqual(['MT-Desktop: OpenCode open, NInfer down'])
-    expect(warn[0]?.tone).toBe('warn')
+    expect(warn).toEqual([])
   })
 
   it('caps the list and puts errors first', () => {

@@ -367,13 +367,6 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
           title: `${host.hostname}: NInfer up without Qwen 3.8 27B`,
           hostId: host.id,
         })
-      } else if ((oc?.up || chamber?.up) && ninfer?.up === false) {
-        items.push({
-          id: `${host.id}:desk:ninfer`,
-          tone: 'warn',
-          title: `${host.hostname}: local model down`,
-          hostId: host.id,
-        })
       }
       if (crd?.installed && crd.state && crd.state !== 'online' && crd.state !== 'missing') {
         items.push({
@@ -394,13 +387,6 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
           tone: 'error',
           title: `${host.hostname}: NInfer listening off loopback`,
           detail: typeof kd.listen_addr === 'string' ? kd.listen_addr : undefined,
-          hostId: host.id,
-        })
-      } else if (kd.ninfer_up === false && (kd.opencode_up || kd.openchamber_up)) {
-        items.push({
-          id: `${host.id}:kestrel:client`,
-          tone: 'warn',
-          title: `${host.hostname}: OpenCode open, NInfer down`,
           hostId: host.id,
         })
       }
