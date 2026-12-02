@@ -1,0 +1,13 @@
+{
+  "id": "aiusage",
+  "version": "0.1.0",
+  "name": "AI Usage",
+  "description": "Read-only usage windows and credit balances for every AI provider the OpenCode usage plugin tracks, read from its local opencode-usage.json. No network calls, no credentials.",
+  "ui_page_id": "aiusage",
+  "schema_version": 1,
+  "executable": "run.py",
+  "default_interval_seconds": 60,
+  "timeout_seconds": 10,
+  "max_output_bytes": 16384,
+  "capabilities": ["local_file"]
+}

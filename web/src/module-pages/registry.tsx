@@ -37,6 +37,7 @@ const OciPage = lazy(() => import('./OciPage'))
 const KestrelPage = lazy(() => import('./KestrelPage'))
 const DeskPage = lazy(() => import('./DeskPage'))
 const MinecraftPage = lazy(() => import('./MinecraftPage'))
+const AiUsagePage = lazy(() => import('./AiUsagePage'))
 const UnsupportedModulePage = lazy(() => import('./UnsupportedModulePage'))
 
 const registry: Record<string, PageRegistration> = {
@@ -60,6 +61,7 @@ const registry: Record<string, PageRegistration> = {
   kestrel: { uiPageId: 'kestrel', title: 'Kestrel', component: KestrelPage },
   desk: { uiPageId: 'desk', title: 'Desk', component: DeskPage },
   minecraft: { uiPageId: 'minecraft', title: 'Minecraft', component: MinecraftPage },
+  aiusage: { uiPageId: 'aiusage', title: 'AI Usage', component: AiUsagePage },
 }
 
 export function resolvePage(uiPageId: string | undefined): PageRegistration {

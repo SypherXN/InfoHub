@@ -114,6 +114,13 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 - UI: `web/src/module-pages/DeskPage.tsx` (`ui_page_id: desk`)
 - Setup: see [`modules/desk/README.md`](../modules/desk/README.md)
 
+### AI Usage
+
+`modules/aiusage` — read-only usage windows and credit balances for every provider the OpenCode usage plugin tracks, read from its local `opencode-usage.json`. No network calls, no credentials.
+
+- UI: `web/src/module-pages/AiUsagePage.tsx` (`ui_page_id: aiusage`)
+- Setup: see [`modules/aiusage/README.md`](../modules/aiusage/README.md)
+
 ### Kestrel
 
 `modules/kestrel` — read-only status of local NInfer (loopback `:8080`), the Codex shim (`:18080`), and ChatGPT Desktop on the Windows PC. Does not start/stop the model.
