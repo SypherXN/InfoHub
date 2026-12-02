@@ -4,8 +4,9 @@ import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from unittest.mock import patch
 
-from run import read_sessions
+from run import merge_settings, read_sessions
 from status import (
     build_snapshot,
     chamber_facts,
@@ -91,6 +92,48 @@ class StatusTests(unittest.TestCase):
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_openchamber_network_access_opt_in(self):
+        facts = {
+            "listeners": [("0.0.0.0", 1234, 1)],
+            "processes": {"openchamber.exe": [1]},
+            "chamber_probed": True,
+            "chamber_payload": {"status": "ok"},
+        }
+        for value in (None, False, "true", 1):
+            with self.subTest(value=value):
+                snap = build_snapshot({"allow_openchamber_network_access": value}, facts)
+                self.assertEqual(snap["quality"], "degraded")
+                self.assertEqual(snap["problems"], ["openchamber listening off loopback"])
+                self.assertIs(snap["data"]["openchamber"]["network_access_allowed"], False)
+                self.assertEqual(snap["data"]["openchamber"]["listen"], "leak")
+        snap = build_snapshot({"allow_openchamber_network_access": True}, facts)
+        self.assertEqual(snap["quality"], "ok")
+        self.assertEqual(snap["problems"], [])
+        self.assertIs(snap["data"]["openchamber"]["network_access_allowed"], True)
+        self.assertEqual(snap["data"]["openchamber"]["listen"], "leak")
+
+        facts["listeners"].extend([("0.0.0.0", 1235, 2), ("0.0.0.0", 8080, 3)])
+        facts["processes"]["opencode.exe"] = [2]
+        facts["sessions_error"] = True
+        facts["chamber_payload"] = {"status": "error"}
+        snap = build_snapshot({"allow_openchamber_network_access": True}, facts)
+        self.assertEqual(snap["quality"], "degraded")
+        self.assertEqual(snap["problems"], [
+            "opencode listening off loopback",
+            "ninfer listening off loopback",
+            "ninfer port open but models probe failed",
+            "openchamber health failed",
+            "opencode database unreadable",
+        ])
+
+    def test_network_access_setting_is_host_local(self):
+        with patch("run.load_local_config", return_value={}):
+            cfg = merge_settings({"settings": {"allow_openchamber_network_access": True}})
+            self.assertIsNot(cfg.get("allow_openchamber_network_access"), True)
+        with patch("run.load_local_config", return_value={"allow_openchamber_network_access": True}):
+            cfg = merge_settings({"settings": {"allow_openchamber_network_access": False}})
+            self.assertIs(cfg["allow_openchamber_network_access"], True)
+
     def test_snapshot_flags_leak_and_wrong_model(self):
         facts = {
             "fetched_at": "2026-10-04T00:00:00Z",

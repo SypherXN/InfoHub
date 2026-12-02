@@ -442,11 +442,12 @@ def decide_quality(
     chamber_health: bool | None,
     sessions_error: bool,
     expected_model: str,
+    allow_openchamber_network_access: bool = False,
 ) -> tuple[str, list[str]]:
     problems: list[str] = []
     if opencode_listen == "leak":
         problems.append("opencode listening off loopback")
-    if chamber_listen == "leak":
+    if chamber_listen == "leak" and not allow_openchamber_network_access:
         problems.append("openchamber listening off loopback")
     if ninfer_listen == "leak":
         problems.append("ninfer listening off loopback")
@@ -504,6 +505,7 @@ def build_snapshot(cfg: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]
         sessions = summarize_sessions(rows if isinstance(rows, list) else None, int(facts.get("now_ms") or 0))
     service = parse_service_state(facts.get("service_text") if isinstance(facts.get("service_text"), str) else None)
     crd = crd_status(service, bool(crd_pids), False)
+    chamber_network_allowed = cfg.get("allow_openchamber_network_access") is True
     quality, problems = decide_quality(
         oc_listen,
         ch_listen,
@@ -515,6 +517,7 @@ def build_snapshot(cfg: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]
         chamber_flag,
         sessions_error,
         expected,
+        chamber_network_allowed,
     )
     data = {
         "source": "desk",
@@ -530,6 +533,7 @@ def build_snapshot(cfg: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]
             "up": chamber_process,
             "processes": len(ch_pids),
             "listen": ch_listen,
+            "network_access_allowed": chamber_network_allowed,
             "ports": ch_ports,
             "health": health,
         },

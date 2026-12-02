@@ -11,6 +11,8 @@ Read-only status of OpenCode, OpenChamber, Chrome Remote Desktop, and local NInf
 
 Quality is `degraded` for an off-box listener, NInfer answering without the expected model, OpenChamber running with a failed health check, or an unreadable OpenCode database while OpenCode is running. A service simply being stopped is normal and stays `ok`.
 
+To accept an OpenChamber listener off loopback, set `"allow_openchamber_network_access": true` in the host's local `config.json`. Only the literal boolean `true` opts in; the default is false, and remote module settings cannot override it. This suppresses only that collector warning, retains the actual listener classification, and does not change network access or permissions.
+
 ## Install
 
 1. Copy this directory to `C:\ProgramData\InfoHub\modules\desk`. The agent picks up new module directories within about a minute.

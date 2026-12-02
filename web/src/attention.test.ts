@@ -434,6 +434,29 @@ describe('collectAttention', () => {
     expect(items.find((i) => i.title.includes('listening off loopback'))?.tone).toBe('error')
   })
 
+  it('suppresses only explicitly allowed OpenChamber leaks', () => {
+    const titles = (allowed: unknown, otherLeak = false) => collectAttention([
+      host({
+        id: 'd',
+        hostname: 'MT-Desktop',
+        modules: [{ id: 'desk', enabled: true }],
+        module_data: {
+          desk: view({
+            openchamber: { listen: 'leak', network_access_allowed: allowed },
+            opencode: { listen: otherLeak ? 'leak' : 'loopback' },
+            ninfer: { listen: otherLeak ? 'leak' : 'loopback' },
+          }),
+        },
+      }),
+    ]).map((item) => item.title)
+
+    for (const value of [undefined, false, 'true']) {
+      expect(titles(value)).toEqual(['MT-Desktop: OpenChamber listening off loopback'])
+    }
+    expect(titles(true)).toEqual([])
+    expect(titles(true, true)).toEqual(['MT-Desktop: OpenCode, NInfer listening off loopback'])
+  })
+
   it('flags Kestrel listen leaks, but not offline NInfer while OpenCode is open', () => {
     expect(
       collectAttention([

@@ -3,5 +3,6 @@
   "expected_model": "qwen3.8-27b",
   "ninfer_port": 8080,
   "opencode_db": "",
-  "service_name": "chromoting"
+  "service_name": "chromoting",
+  "allow_openchamber_network_access": false
 }

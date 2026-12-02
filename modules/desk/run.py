@@ -53,7 +53,7 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
     cfg.update(load_local_config())
     settings = stdin_obj.get("settings") or {}
     if isinstance(settings, dict):
-        cfg.update({key: value for key, value in settings.items() if value is not None and value != ""})
+        cfg.update({key: value for key, value in settings.items() if key != "allow_openchamber_network_access" and value is not None and value != ""})
     cfg["models_url"] = str(cfg.get("models_url") or "http://127.0.0.1:8080/v1/models").strip()
     cfg["expected_model"] = str(cfg.get("expected_model") or "qwen3.8-27b").strip()
     cfg["opencode_db"] = str(cfg.get("opencode_db") or "").strip()

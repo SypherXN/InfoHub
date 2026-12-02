@@ -349,7 +349,7 @@ export function collectAttention(hosts: HostSummary[], apiBackup?: BackupInfo | 
       const crd = asRecord(dd.chrome_remote_desktop)
       const leaks = [
         oc?.listen === 'leak' ? 'OpenCode' : '',
-        chamber?.listen === 'leak' ? 'OpenChamber' : '',
+        chamber?.listen === 'leak' && chamber.network_access_allowed !== true ? 'OpenChamber' : '',
         ninfer?.listen === 'leak' ? 'NInfer' : '',
       ].filter(Boolean)
       if (leaks.length) {
