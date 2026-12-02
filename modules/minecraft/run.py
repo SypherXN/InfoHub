@@ -16,7 +16,7 @@ import socket
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 PROTOCOL_VERSION = 767
@@ -29,6 +29,13 @@ CREATE_NO_WINDOW = 0x08000000
 SECTION_RE = re.compile("\u00a7.")
 CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 LEVEL_RE = re.compile(r"\[[^\]]*/(ERROR|WARN|WARNING)\]")
+MAX_ACTIVITY = 30
+MAX_CHAT = 120
+OUTPUT_BUDGET = 30000  # module.json max_output_bytes is 32768
+LOG_LINE_RE = re.compile(r"^\[(\d{2}):(\d{2}):(\d{2})(?: [A-Z]+)?\](?: \[[^\]]*\])?: (.*)$")
+CHAT_RE = re.compile(r"^<([^<>\s]+)> (.+)$")
+JOIN_RE = re.compile(r"^([^<>\s]+) joined the game(?: \(formerly known as [^)]*\))?$")
+LEAVE_RE = re.compile(r"^([^<>\s]+) left the game(?: \(formerly known as [^)]*\))?$")
 
 WINDOWS_PS_SCRIPT = (
     "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | "
@@ -325,6 +332,94 @@ def read_log_summary(path: str, now: float) -> dict[str, Any]:
     return summarize_log(text, int(now - mtime))
 
 
+def parse_activity(
+    text: str | None,
+    mtime: float | None,
+    limit: int = MAX_ACTIVITY,
+    tz: Any = None,
+) -> list[dict[str, Any]]:
+    """Join/leave/chat events from a log tail, newest first.
+
+    Log lines carry only a time of day. The date comes from the file mtime
+    (in `tz`, default local) and steps back one day whenever time of day jumps
+    forward while walking from the end of the log to the start.
+    """
+    stamped: list[tuple[int, str]] = []
+    for line in (text or "").splitlines():
+        match = LOG_LINE_RE.match(line.rstrip("\r"))
+        if match:
+            seconds = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + int(match.group(3))
+            stamped.append((seconds, match.group(4)))
+
+    base = None
+    ref_seconds = 0
+    if mtime is not None:
+        try:
+            base = datetime.fromtimestamp(float(mtime), timezone.utc).astimezone(tz)
+            ref_seconds = base.hour * 3600 + base.minute * 60 + base.second
+        except (OverflowError, OSError, ValueError, TypeError):
+            base = None
+
+    events: list[dict[str, Any]] = []
+    day_offset = 0
+    for seconds, message in reversed(stamped):
+        if base is not None and seconds > ref_seconds:
+            day_offset += 1
+        ref_seconds = seconds
+        event = classify_activity(message)
+        if event is None:
+            continue
+        at = None
+        if base is not None:
+            try:
+                local = (base - timedelta(days=day_offset)).replace(
+                    hour=seconds // 3600, minute=seconds % 3600 // 60, second=seconds % 60, microsecond=0
+                )
+                at = local.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            except (OverflowError, ValueError):
+                at = None
+        events.append({"at": at, **event})
+        if len(events) >= limit:
+            break
+    return events
+
+
+def classify_activity(message: str) -> dict[str, Any] | None:
+    message = message.strip()
+    if message.startswith("[Not Secure] "):
+        message = message[len("[Not Secure] "):]
+    chat = CHAT_RE.match(message)
+    if chat:
+        text = clean_text(chat.group(2), MAX_CHAT)
+        player = clean_text(chat.group(1), 32)
+        return {"type": "chat", "player": player, "text": text} if player and text else None
+    joined = JOIN_RE.match(message)
+    if joined:
+        return {"type": "join", "player": clean_text(joined.group(1), 32)}
+    left = LEAVE_RE.match(message)
+    if left:
+        return {"type": "leave", "player": clean_text(left.group(1), 32)}
+    return None
+
+
+def read_log_activity(path: str, now: float | None = None) -> list[dict[str, Any]]:
+    if not path:
+        return []
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - LOG_TAIL_BYTES))
+            raw = handle.read()
+        mtime = os.path.getmtime(path)
+    except OSError:
+        return []
+    text = raw.decode("utf-8", errors="replace")
+    if size > LOG_TAIL_BYTES and "\n" in text:
+        text = text.split("\n", 1)[1]
+    return parse_activity(text, mtime)
+
+
 def read_crash_summary(dirpath: str) -> dict[str, Any]:
     if not dirpath or not os.path.isdir(dirpath):
         return {"count": 0, "latest_at": None}
@@ -520,7 +615,9 @@ def collect(
     log_summary: Any = None,
     crash_summary: Any = None,
     now: Any = None,
+    activity: Any = None,
 ) -> dict[str, Any]:
+    activity = activity or read_log_activity
     ping = ping or slp_query
     process = process or probe_process
     log_summary = log_summary or read_log_summary
@@ -565,6 +662,10 @@ def collect(
         if server_dir
         else empty_logs()
     )
+    try:
+        events = activity(os.path.join(server_dir, "logs", "latest.log"), now_ts) if server_dir else []
+    except Exception:  # noqa: BLE001 - activity is best-effort
+        events = []
     crashes = (
         crash_summary(os.path.join(server_dir, "crash-reports"))
         if server_dir
@@ -602,9 +703,28 @@ def collect(
             "memory_mb": proc.get("memory_mb"),
         },
         "logs": logs,
+        "activity": events,
         "crashes": crashes,
     }
     return {"quality": quality, "error": error, "data": data}
+
+
+def build_output(result: dict[str, Any]) -> dict[str, Any]:
+    """Module output, with the oldest activity events dropped to fit the byte budget.
+
+    json.dumps escapes non-BMP characters to 12 bytes each, so the size is
+    measured on the final serialization rather than estimated from text length.
+    """
+    out: dict[str, Any] = {"quality": result["quality"], "data": result["data"]}
+    if result.get("error"):
+        out["error"] = result["error"]
+    events = out["data"].get("activity")
+    if isinstance(events, list):
+        events = list(events)
+        while events and len(json.dumps({**out, "data": {**out["data"], "activity": events}}).encode()) > OUTPUT_BUDGET:
+            events.pop()  # newest first, so this drops the oldest
+        out["data"] = {**out["data"], "activity": events}
+    return out
 
 
 def main() -> int:
@@ -617,10 +737,7 @@ def main() -> int:
     cfg = merge_settings(stdin_obj if isinstance(stdin_obj, dict) else {})
     try:
         result = collect(cfg)
-        out: dict[str, Any] = {"quality": result["quality"], "data": result["data"]}
-        if result.get("error"):
-            out["error"] = result["error"]
-        print(json.dumps(out))
+        print(json.dumps(build_output(result)))
     except Exception as exc:  # noqa: BLE001 - the agent needs JSON, not a traceback
         print(
             json.dumps(

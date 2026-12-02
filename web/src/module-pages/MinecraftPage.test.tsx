@@ -93,6 +93,55 @@ describe('MinecraftPage', () => {
     expect(screen.getByText('Latest 1h ago')).toBeInTheDocument()
   })
 
+  it('lists join, leave and chat activity as plain text', () => {
+    render(
+      <MinecraftPage
+        {...pageProps([
+          minecraftHost({
+            server: { up: true },
+            activity: [
+              { at: '2023-11-14T22:10:00Z', type: 'chat', player: 'Alex', text: '<b>hi</b> there' },
+              { at: '2023-11-14T22:05:00Z', type: 'leave', player: 'Steve' },
+              { at: null, type: 'join', player: 'Steve' },
+              { at: null, type: 'bogus', player: 'Nope' },
+            ],
+          }),
+        ])}
+      />,
+    )
+    expect(screen.getByText('Activity')).toBeInTheDocument()
+    expect(screen.getByText(/<b>hi<\/b> there/)).toBeInTheDocument()
+    expect(document.querySelector('li b')).toBeNull()
+    expect(screen.getByText('joined')).toBeInTheDocument()
+    expect(screen.getByText('left')).toBeInTheDocument()
+    expect(screen.queryByText('Nope')).toBeNull()
+  })
+
+  it('tolerates null activity and non-string chat text', () => {
+    const { unmount } = render(
+      <MinecraftPage {...pageProps([minecraftHost({ server: { up: true }, activity: null })])} />,
+    )
+    expect(screen.getByText('No recent player activity in the log')).toBeInTheDocument()
+    unmount()
+    render(
+      <MinecraftPage
+        {...pageProps([
+          minecraftHost({
+            server: { up: true },
+            activity: [{ at: null, type: 'chat', player: 'Alex', text: { evil: 1 } }],
+          }),
+        ])}
+      />,
+    )
+    expect(screen.getByText('Alex')).toBeInTheDocument()
+    expect(screen.queryByText(/object Object/)).toBeNull()
+  })
+
+  it('tolerates payloads without activity', () => {
+    render(<MinecraftPage {...pageProps([minecraftHost({ server: { up: true } })])} />)
+    expect(screen.getByText('No recent player activity in the log')).toBeInTheDocument()
+  })
+
   it('handles an offline server with null fields', () => {
     render(
       <MinecraftPage

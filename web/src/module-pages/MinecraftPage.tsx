@@ -39,6 +39,14 @@ type MinecraftData = {
     count?: number
     latest_at?: string | null
   } | null
+  activity?: ActivityEvent[] | null
+}
+
+type ActivityEvent = {
+  at?: string | null
+  type?: string
+  player?: string
+  text?: string
 }
 
 export default function MinecraftPage({ hosts, moduleId = 'minecraft' }: ModulePageProps) {
@@ -81,6 +89,13 @@ function MinecraftCard({ host, view }: { host: HostSummary; view: ModuleDataView
   const warnings = numberOrNull(data.logs?.warnings_recent)
   const overload = numberOrNull(data.logs?.cant_keep_up_recent)
   const crashCount = numberOrNull(data.crashes?.count)
+
+  const activity = Array.isArray(data.activity)
+    ? data.activity.filter(
+        (e): e is ActivityEvent =>
+          !!e && typeof e.player === 'string' && ['join', 'leave', 'chat'].includes(e.type || ''),
+      )
+    : []
 
   const processKnown = typeof data.process?.running === 'boolean'
   const memoryMb = numberOrNull(data.process?.memory_mb)
@@ -209,8 +224,47 @@ function MinecraftCard({ host, view }: { host: HostSummary; view: ModuleDataView
           </div>
         </div>
       </div>
+
+      <div className="card" style={{ marginTop: 12 }}>
+        <div className="card-title-row">
+          <strong>Activity</strong>
+          <span className="muted small">Joins, leaves and chat from the current log</span>
+        </div>
+        {activity.length > 0 ? (
+          <ul className="list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+            {activity.map((event, i) => (
+              <li key={`${event.at ?? ''}:${i}`} style={{ padding: '4px 0' }}>
+                <span className="muted small">{activityTime(event.at)}</span>{' '}
+                {event.type === 'chat' ? (
+                  <>
+                    <strong>{event.player}</strong>: {typeof event.text === 'string' ? event.text : ''}
+                  </>
+                ) : (
+                  <>
+                    <strong>{event.player}</strong>{' '}
+                    <span className={`badge ${event.type === 'join' ? 'ok' : 'warn'}`}>
+                      {event.type === 'join' ? 'joined' : 'left'}
+                    </span>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted" style={{ marginBottom: 0 }}>
+            No recent player activity in the log
+          </p>
+        )}
+      </div>
     </>
   )
+}
+
+function activityTime(at?: string | null): string {
+  if (!at) return '--:--'
+  const date = new Date(at)
+  if (Number.isNaN(date.getTime())) return '--:--'
+  return date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
 function Stat({ label, value, ok }: { label: string; value: string; ok?: boolean }) {

@@ -17,6 +17,11 @@ commands, and it does not use RCON.
   `Get-CimInstance` PowerShell call with a timeout; other OSes use `ps`.
 - Logs: the last 200 KiB of `<server_dir>\logs\latest.log` — counts of ERROR and WARN lines, count of
   `Can't keep up!` lines, the last error line (200 chars), and the log's age in seconds.
+- Activity (`data.activity`): the last 30 player join/leave/chat events parsed from the same log tail,
+  newest first, each `{at, type, player, text?}`. Chat text (max 120 chars) is shown on the dashboard.
+  Log lines carry only a time of day, so the date is derived from the log file's mtime (`at` is null if
+  unknown); a gap longer than a day inside the log can mislabel dates. Oldest events are dropped if the
+  output would exceed the byte budget. History is limited to the current `latest.log`, i.e. since the last restart or rotation.
 - Crashes: number of files in `<server_dir>\crash-reports` and the newest modification time.
 
 ## Quality

@@ -5,6 +5,7 @@ import socket
 import tempfile
 import threading
 import unittest
+from datetime import timezone
 
 import run
 
@@ -272,6 +273,139 @@ class ProcessTests(unittest.TestCase):
         self.assertEqual(rows[0]["memory_mb"], 400.0)
 
 
+class ActivityTests(unittest.TestCase):
+    UTC = timezone.utc
+    # 2023-11-14 22:13:20Z
+    MTIME = 1_700_000_000.0
+
+    def parse(self, lines, **kwargs):
+        return run.parse_activity("\n".join(lines), kwargs.pop("mtime", self.MTIME), tz=self.UTC, **kwargs)
+
+    def test_join_leave_chat_newest_first(self):
+        events = self.parse(
+            [
+                "[22:00:01 INFO]: Alice joined the game",
+                "[22:05:00 INFO]: <Alice> hello there",
+                "[22:10:00 INFO]: Alice left the game",
+            ]
+        )
+        self.assertEqual(
+            events,
+            [
+                {"at": "2023-11-14T22:10:00Z", "type": "leave", "player": "Alice"},
+                {"at": "2023-11-14T22:05:00Z", "type": "chat", "player": "Alice", "text": "hello there"},
+                {"at": "2023-11-14T22:00:01Z", "type": "join", "player": "Alice"},
+            ],
+        )
+
+    def test_not_secure_prefix(self):
+        events = self.parse(["[22:05:00 INFO]: [Not Secure] <Bob> hi <3"])
+        self.assertEqual(events[0]["type"], "chat")
+        self.assertEqual(events[0]["player"], "Bob")
+        self.assertEqual(events[0]["text"], "hi <3")
+
+    def test_ignored_lines(self):
+        events = self.parse(
+            [
+                "[22:00:00 INFO]: UUID of player Alice is 1-2-3",
+                "[22:00:00 INFO]: Alice[/1.2.3.4:5] logged in with entity id 7 at ([w]1, 2, 3)",
+                "[22:00:01 INFO]: Alice issued server command: /home",
+                "[22:00:02 WARN]: Can't keep up!",
+                "not a log line",
+                "[22:00:03 INFO]: <Alice> ",
+            ]
+        )
+        self.assertEqual(events, [])
+
+    def test_date_rolls_back_past_midnight(self):
+        events = self.parse(
+            [
+                "[23:59:50 INFO]: Alice joined the game",
+                "[00:00:10 INFO]: Bob joined the game",
+                "[22:00:00 INFO]: Carol joined the game",
+            ]
+        )
+        self.assertEqual(
+            [e["at"] for e in events],
+            ["2023-11-14T22:00:00Z", "2023-11-14T00:00:10Z", "2023-11-13T23:59:50Z"],
+        )
+
+    def test_unknown_mtime_gives_null_at(self):
+        events = run.parse_activity("[22:00:00 INFO]: Alice joined the game", None)
+        self.assertEqual(events, [{"at": None, "type": "join", "player": "Alice"}])
+
+    def test_cap_keeps_newest_and_clamps_chat(self):
+        lines = [f"[22:00:{i:02d} INFO]: <P> msg{i}" for i in range(40)]
+        lines.append("[22:01:00 INFO]: <P> " + "x" * 500)
+        events = self.parse(lines)
+        self.assertEqual(len(events), run.MAX_ACTIVITY)
+        self.assertEqual(len(events[0]["text"]), run.MAX_CHAT)
+        self.assertEqual(events[1]["text"], "msg39")
+        self.assertEqual(self.parse(lines, limit=2)[1]["text"], "msg39")
+
+    def test_read_log_activity_and_collect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "logs"))
+            path = os.path.join(tmp, "logs", "latest.log")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("[10:00:00 INFO]: Alice joined the game\n")
+            events = run.read_log_activity(path)
+            self.assertEqual(events[0]["type"], "join")
+            self.assertEqual(run.read_log_activity(os.path.join(tmp, "missing.log")), [])
+            result = run.collect(
+                {"server_dir": tmp, "host": "127.0.0.1", "port": 1, "timeout_seconds": 1},
+                ping=lambda h, p, t: (PAYLOAD, 1.0),
+                process=lambda _d: RUNNING,
+            )
+            self.assertEqual(result["data"]["activity"][0]["player"], "Alice")
+
+    def test_formerly_known_as(self):
+        events = self.parse(
+            [
+                "[22:00:00 INFO]: NewName joined the game (formerly known as OldName)",
+                "[22:01:00 INFO]: NewName left the game (formerly known as OldName)",
+            ]
+        )
+        self.assertEqual([(e["type"], e["player"]) for e in events], [("leave", "NewName"), ("join", "NewName")])
+
+    def test_non_bmp_output_is_trimmed_to_budget(self):
+        lines = [f"[22:00:00 INFO]: <{chr(0x1F600) * 100}{i}> " + chr(0x1F600) * 500 for i in range(30)]
+        events = self.parse(lines)
+        self.assertEqual(len(events), 30)
+        logs = dict(run.empty_logs(), errors_recent=2)
+        result = run.collect(
+            {"server_dir": "x", "host": "127.0.0.1", "port": 1, "timeout_seconds": 1},
+            ping=lambda h, p, t: (PAYLOAD, 1.0),
+            process=lambda _d: RUNNING,
+            log_summary=lambda _p, _n: logs,
+            crash_summary=lambda _d: {"count": 0, "latest_at": None},
+            activity=lambda _p, _n: events,
+        )
+        out = run.build_output(result)
+        size = len(json.dumps(out).encode())
+        self.assertLess(size, 32768)
+        self.assertLessEqual(size, run.OUTPUT_BUDGET)
+        kept = out["data"]["activity"]
+        self.assertGreater(len(kept), 0)
+        self.assertLess(len(kept), 30)
+        self.assertEqual(kept, events[: len(kept)])
+        self.assertEqual(out["data"]["logs"]["errors_recent"], 2)
+        self.assertTrue(out["data"]["process"]["running"])
+        self.assertTrue(out["data"]["server"]["up"])
+
+    def test_worst_case_output_fits_manifest_limit(self):
+        lines = [f"[22:00:00 INFO]: <Player{i}> " + "é" * 500 for i in range(60)]
+        result = run.collect(
+            {"server_dir": "x", "host": "127.0.0.1", "port": 1, "timeout_seconds": 1},
+            ping=lambda h, p, t: (PAYLOAD, 1.0),
+            process=lambda _d: RUNNING,
+            log_summary=lambda _p, _n: run.empty_logs(),
+            crash_summary=lambda _d: {"count": 0, "latest_at": None},
+            activity=lambda _p, _n: self.parse(lines),
+        )
+        self.assertLess(len(json.dumps(result["data"]).encode()), 32768)
+
+
 class QualityTests(unittest.TestCase):
     CFG = {"server_dir": "does-not-exist", "host": "127.0.0.1", "port": 25566, "timeout_seconds": 3}
 
@@ -334,7 +468,7 @@ class QualityTests(unittest.TestCase):
         data = result["data"]
         self.assertEqual(
             set(data),
-            {"source", "fetched_at", "server", "players", "process", "logs", "crashes"},
+            {"source", "fetched_at", "server", "players", "process", "logs", "activity", "crashes"},
         )
         self.assertEqual(
             set(data["server"]),
@@ -366,7 +500,7 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(manifest["executable"], "run.py")
         self.assertEqual(manifest["default_interval_seconds"], 30)
         self.assertEqual(manifest["timeout_seconds"], 15)
-        self.assertEqual(manifest["max_output_bytes"], 16384)
+        self.assertEqual(manifest["max_output_bytes"], 32768)
         self.assertIsInstance(manifest["capabilities"], list)
 
     def test_config_example_has_no_secret(self):

@@ -130,7 +130,7 @@ Remote-only services (AMP panel, playit.gg cloud) still use their HTTP APIs beca
 
 ### Minecraft
 
-`modules/minecraft` — status of the Sakura/Paper Minecraft server on mcf-server: server list ping (version, MOTD, players, latency), `java.exe` process (pid, uptime, working set), `latest.log` ERROR/WARN/"Can't keep up!" counts and last error, and crash-report count/mtime. Reads only `server-ip`, `server-port`, and `max-players` from `server.properties`; no RCON.
+`modules/minecraft` — status of the Sakura/Paper Minecraft server on mcf-server: server list ping (version, MOTD, players, latency), `java.exe` process (pid, uptime, working set), `latest.log` ERROR/WARN/"Can't keep up!" counts and last error, recent player join/leave/chat activity (`data.activity`, newest first, parsed from `latest.log`, so history covers only the current log; chat is shown on the dashboard), and crash-report count/mtime. Reads only `server-ip`, `server-port`, and `max-players` from `server.properties`; no RCON.
 
 - UI: `web/src/module-pages/MinecraftPage.tsx` (`ui_page_id: minecraft`)
 - Setup: see [`modules/minecraft/README.md`](../modules/minecraft/README.md)
