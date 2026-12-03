@@ -225,38 +225,51 @@ function MinecraftCard({ host, view }: { host: HostSummary; view: ModuleDataView
         </div>
       </div>
 
-      <div className="card" style={{ marginTop: 12 }}>
-        <div className="card-title-row">
-          <strong>Activity</strong>
-          <span className="muted small">Joins, leaves and chat from the current log</span>
-        </div>
-        {activity.length > 0 ? (
-          <ul className="list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
-            {activity.map((event, i) => (
-              <li key={`${event.at ?? ''}:${i}`} style={{ padding: '4px 0' }}>
-                <span className="muted small">{activityTime(event.at)}</span>{' '}
-                {event.type === 'chat' ? (
-                  <>
-                    <strong>{event.player}</strong>: {typeof event.text === 'string' ? event.text : ''}
-                  </>
-                ) : (
-                  <>
-                    <strong>{event.player}</strong>{' '}
-                    <span className={`badge ${event.type === 'join' ? 'ok' : 'warn'}`}>
-                      {event.type === 'join' ? 'joined' : 'left'}
-                    </span>
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted" style={{ marginBottom: 0 }}>
-            No recent player activity in the log
-          </p>
-        )}
-      </div>
+      <ActivityCard
+        title="Player joins & leaves"
+        events={activity.filter((event) => event.type !== 'chat')}
+        emptyMessage="No recent player joins or leaves in the log"
+      />
+      <ActivityCard
+        title="Chat"
+        events={activity.filter((event) => event.type === 'chat')}
+        emptyMessage="No recent chat messages in the log"
+      />
     </>
+  )
+}
+
+function ActivityCard({ title, events, emptyMessage }: {
+  title: string
+  events: ActivityEvent[]
+  emptyMessage: string
+}) {
+  return (
+    <section className="card" aria-label={title} style={{ marginTop: 12 }}>
+      <h2 className="card-title-row" style={{ marginTop: 0, fontSize: 'inherit' }}>{title}</h2>
+      {events.length > 0 ? (
+        <ul className="list" role="list" style={{ margin: 0, padding: 0, listStyle: 'none', overflowWrap: 'anywhere' }}>
+          {events.map((event, i) => (
+            <li key={`${event.at ?? ''}:${i}`} style={{ padding: '4px 0' }}>
+              <span className="muted small">{activityTime(event.at)}</span>{' '}
+              <strong>{event.player}</strong>
+              {event.type === 'chat' ? (
+                <>: {typeof event.text === 'string' ? event.text : ''}</>
+              ) : (
+                <>
+                  {' '}
+                  <span className={`badge ${event.type === 'join' ? 'ok' : 'warn'}`}>
+                    {event.type === 'join' ? 'joined' : 'left'}
+                  </span>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="muted" style={{ marginBottom: 0 }}>{emptyMessage}</p>
+      )}
+    </section>
   )
 }
 

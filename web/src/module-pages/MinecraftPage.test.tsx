@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { HostSummary } from '../api'
 import MinecraftPage from './MinecraftPage'
@@ -93,15 +93,17 @@ describe('MinecraftPage', () => {
     expect(screen.getByText('Latest 1h ago')).toBeInTheDocument()
   })
 
-  it('lists join, leave and chat activity as plain text', () => {
+  it('lists joins and leaves separately from plain-text chat in newest-first order', () => {
+    const at = '2023-11-14T22:10:00Z'
     render(
       <MinecraftPage
         {...pageProps([
           minecraftHost({
             server: { up: true },
             activity: [
-              { at: '2023-11-14T22:10:00Z', type: 'chat', player: 'Alex', text: '<b>hi</b> there' },
+              { at, type: 'chat', player: 'Alex', text: '<b>hi</b> there' },
               { at: '2023-11-14T22:05:00Z', type: 'leave', player: 'Steve' },
+              { at: '2023-11-14T22:02:00Z', type: 'chat', player: 'Sam', text: 'Older message' },
               { at: null, type: 'join', player: 'Steve' },
               { at: null, type: 'bogus', player: 'Nope' },
             ],
@@ -109,20 +111,33 @@ describe('MinecraftPage', () => {
         ])}
       />,
     )
-    expect(screen.getByText('Activity')).toBeInTheDocument()
-    expect(screen.getByText(/<b>hi<\/b> there/)).toBeInTheDocument()
-    expect(document.querySelector('li b')).toBeNull()
-    expect(screen.getByText('joined')).toBeInTheDocument()
-    expect(screen.getByText('left')).toBeInTheDocument()
-    expect(screen.queryByText('Nope')).toBeNull()
+    const playerRows = within(screen.getByRole('region', { name: 'Player joins & leaves' })).getAllByRole('listitem')
+    expect(playerRows).toHaveLength(2)
+    expect(playerRows[0]).toHaveTextContent('Steve left')
+    expect(playerRows[1]).toHaveTextContent('--:-- Steve joined')
+
+    const chatRows = within(screen.getByRole('region', { name: 'Chat' })).getAllByRole('listitem')
+    expect(chatRows).toHaveLength(2)
+    expect(chatRows[0]).toHaveTextContent('Alex: <b>hi</b> there')
+    expect(chatRows[0]).toHaveTextContent(
+      new Date(at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+    )
+    expect(chatRows[0].querySelector('b')).toBeNull()
+    expect(chatRows[1]).toHaveTextContent('Sam: Older message')
   })
 
-  it('tolerates null activity and non-string chat text', () => {
-    const { unmount } = render(
-      <MinecraftPage {...pageProps([minecraftHost({ server: { up: true }, activity: null })])} />,
-    )
-    expect(screen.getByText('No recent player activity in the log')).toBeInTheDocument()
-    unmount()
+  it.each([
+    { activity: null },
+    {},
+  ])('shows both empty states when activity is unavailable (%j)', (data) => {
+    render(<MinecraftPage {...pageProps([minecraftHost(data)])} />)
+    expect(within(screen.getByRole('region', { name: 'Player joins & leaves' }))
+      .getByText('No recent player joins or leaves in the log')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Chat' }))
+      .getByText('No recent chat messages in the log')).toBeInTheDocument()
+  })
+
+  it('shows the joins and leaves empty state independently and tolerates non-string chat text', () => {
     render(
       <MinecraftPage
         {...pageProps([
@@ -133,13 +148,19 @@ describe('MinecraftPage', () => {
         ])}
       />,
     )
-    expect(screen.getByText('Alex')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Player joins & leaves' }))
+      .getByText('No recent player joins or leaves in the log')).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'Chat' })).getByRole('listitem')).toHaveTextContent('Alex:')
     expect(screen.queryByText(/object Object/)).toBeNull()
   })
 
-  it('tolerates payloads without activity', () => {
-    render(<MinecraftPage {...pageProps([minecraftHost({ server: { up: true } })])} />)
-    expect(screen.getByText('No recent player activity in the log')).toBeInTheDocument()
+  it('shows the chat empty state independently', () => {
+    const activity = [{ type: 'join', player: 'Steve' }]
+    render(<MinecraftPage {...pageProps([minecraftHost({ activity })])} />)
+    expect(within(screen.getByRole('region', { name: 'Player joins & leaves' }))
+      .getByRole('listitem')).toHaveTextContent('Steve joined')
+    expect(within(screen.getByRole('region', { name: 'Chat' }))
+      .getByText('No recent chat messages in the log')).toBeInTheDocument()
   })
 
   it('handles an offline server with null fields', () => {
