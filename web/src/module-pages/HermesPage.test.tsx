@@ -94,6 +94,17 @@ const BASE = {
 }
 
 describe('HermesPage', () => {
+  it('shows a future next run as a countdown, not "0s ago"', () => {
+    const future = new Date(Date.now() + 3 * 3600 * 1000).toISOString()
+    const data = {
+      ...BASE,
+      cron: { ...BASE.cron, items: [{ id: 'j1', name: 'nightly-memory-tidy', schedule: '0 3 * * *', enabled: true, next_run_at: future }] },
+    }
+    render(<HermesPage {...pageProps([hermesHost(data)])} />)
+    expect(screen.getByText(/0 3 \* \* \* · next in 3h/)).toBeTruthy()
+    expect(screen.queryByText(/· next 0s ago/)).toBeNull()
+  })
+
   it('shows an empty state when nothing is reporting', () => {
     render(<HermesPage {...pageProps([])} />)
     expect(screen.getByText(/Hermes is not reporting yet/)).toBeTruthy()

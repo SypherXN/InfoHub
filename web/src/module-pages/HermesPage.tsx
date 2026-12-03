@@ -261,7 +261,7 @@ function HermesCards({ host, view }: { host: HostSummary; view: ModuleDataView }
                   </div>
                   <div className="muted small">
                     {job.schedule || 'no schedule'}
-                    {job.next_run_at ? ` · next ${timeAgo(job.next_run_at)}` : ''}
+                    {nextRun(job.next_run_at)}
                     {job.last_status ? ` · last ${job.last_status}` : ''}
                   </div>
                 </li>
@@ -433,5 +433,18 @@ function cronLabel(job: CronJob): string {
   if (!job.enabled) return 'off'
   if ((job.failure_streak || 0) > 0) return 'failing'
   return job.state || 'scheduled'
+}
+
+/** Schedule times are in the future: timeAgo() clamps negatives to "0s ago". */
+function nextRun(iso?: string | null): string {
+  if (!iso) return ''
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t)) return ''
+  const min = Math.round((t - Date.now()) / 60000)
+  if (min <= 0) return ' · due'
+  if (min < 60) return ` · next in ${min}m`
+  const hours = Math.floor(min / 60)
+  if (hours < 48) return min % 60 ? ` · next in ${hours}h ${min % 60}m` : ` · next in ${hours}h`
+  return ` · next in ${Math.floor(hours / 24)}d`
 }
 

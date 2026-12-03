@@ -44,8 +44,15 @@ def iso_from_epoch(value: Any) -> str | None:
         return None
     if seconds <= 0:
         return None
-    if seconds > 1e11:  # milliseconds
-        seconds = seconds / 1000.0
+    # Hermes writes gateway start_time in hundredths of a second (179627498268
+    # for 2026-12-02T21:16:22). Accept seconds, hundredths, milliseconds and
+    # microseconds by magnitude: seconds stay below 1e10 until the year 2286.
+    if seconds >= 1e14:
+        seconds = seconds / 1e6
+    elif seconds >= 1e12:
+        seconds = seconds / 1e3
+    elif seconds >= 1e10:
+        seconds = seconds / 100.0
     return datetime.fromtimestamp(seconds, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 

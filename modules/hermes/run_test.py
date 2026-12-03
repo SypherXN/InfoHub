@@ -156,6 +156,13 @@ class ResolveAndFitTest(unittest.TestCase):
         data = run.collect({"hermes_home": r"C:\definitely\missing"})
         self.assertFalse(data["hermes"]["found"])
 
+    def test_iso_from_epoch_accepts_hermes_centiseconds(self):
+        # gateway_state.json start_time is hundredths of a second
+        self.assertEqual(run.iso_from_epoch(179627498268), "2026-12-03T05:16:22Z")
+        self.assertEqual(run.iso_from_epoch(1796274982), "2026-12-03T05:16:22Z")
+        self.assertEqual(run.iso_from_epoch(1796274982680), "2026-12-03T05:16:22Z")
+        self.assertEqual(run.iso_from_epoch(1796274982680000), "2026-12-03T05:16:22Z")
+
     def test_output_is_ascii_safe_for_windows_console(self):
         # The agent inherits the Windows codepage (cp1252); plugin text can carry
         # non-ASCII characters, so the emitted JSON must stay pure ASCII.
