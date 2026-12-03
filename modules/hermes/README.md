@@ -29,13 +29,21 @@ points at the system profile.
 | `plugins/.install-metadata.json` | community source, pin, revision |
 | `skills/*/*/SKILL.md` | skill names, categories, descriptions |
 | `cron/jobs.json` | schedules, state, last status, failures |
-| `gateway_state.json` | pid, start time, active agents, connections |
+| `gateway_state.json` | pid, start time, active agents, connections, mux roster (`served_profiles`, `parked_profiles`), platform states |
+| `profiles/*/` & `profiles/*/gateway_state.json` | named bot profile discovery and standalone runtime state (profile configs/secrets are never read) |
 | `config.yaml` | webapp address, MCP servers, platforms, model name |
-| `http://127.0.0.1:<port>/api/status` | webapp overall, components, auth, platform counts |
+| `http://127.0.0.1:<port>/api/status` | webapp overall, components, auth, platform counts, gateway health |
 
 `config.yaml` contains the dashboard password hash and secret. The module reads
 only the whitelisted keys above and never emits credentials; plugin and skill
-descriptions are truncated.
+descriptions are truncated. Named profile configs, logs, and credentials are
+never read. `data.bots` reports each discovered bot (`default` as `Hermes`,
+named profiles title-cased) with validated `running` / `stopped` / `unknown`
+status, `shared` / `standalone` transport (omitted when unverified), and
+per-profile platform labels. Runtime JSON reads are regular-file, non-link,
+containment-checked, and size-bounded; `fit_payload` measures escaped ASCII
+bytes and drops per-bot platform details before truncating the bot list at
+pathological sizes (recording a note).
 
 ## Quality
 

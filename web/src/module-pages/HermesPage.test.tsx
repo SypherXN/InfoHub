@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import type { HostSummary } from '../api'
 import HermesPage from './HermesPage'
@@ -22,6 +22,7 @@ function hermesHost(
   data: Record<string, unknown>,
   over: Partial<HostSummary> = {},
   quality = 'ok',
+  stale = false,
 ): HostSummary {
   return host({
     id: 'mcf',
@@ -32,7 +33,7 @@ function hermesHost(
         schema_version: 1,
         quality,
         observed_at: new Date().toISOString(),
-        stale: false,
+        stale,
         data,
       },
     },
@@ -156,5 +157,127 @@ describe('HermesPage', () => {
     )
     expect(screen.getByText('Hermes version unknown')).toBeTruthy()
     expect(screen.getByText('Down')).toBeTruthy()
+  })
+
+  it('omits Bots section for old payloads without data.bots and shows empty state for empty list', () => {
+    const { rerender } = render(<HermesPage {...pageProps([hermesHost(BASE)])} />)
+    expect(screen.queryByRole('region', { name: 'Bots' })).toBeNull()
+
+    rerender(<HermesPage {...pageProps([hermesHost({ ...BASE, bots: [] })])} />)
+    const section = screen.getByRole('region', { name: 'Bots' })
+    expect(within(section).getByText('0 detected')).toBeTruthy()
+    expect(within(section).getByText('No bots reported')).toBeTruthy()
+  })
+
+  it('renders every reported bot with transport and separate connector states', () => {
+    const data = {
+      ...BASE,
+      bots: [
+        {
+          id: 'default',
+          name: 'Hermes',
+          status: 'running',
+          transport: 'shared',
+          platforms: [{ name: 'webhook', state: 'connected' }],
+        },
+        {
+          id: 'forge',
+          name: 'Forge',
+          status: 'running',
+          transport: 'shared',
+        },
+        {
+          id: 'atlas',
+          name: 'Atlas',
+          status: 'stopped',
+          transport: 'standalone',
+          platforms: [{ name: 'discord', state: 'disconnected' }],
+        },
+        {
+          id: 'orphan',
+          name: 'Orphan',
+          status: 'unknown',
+        },
+      ],
+    }
+    render(<HermesPage {...pageProps([hermesHost(data)])} />)
+    const section = screen.getByRole('region', { name: 'Bots' })
+    expect(within(section).getByText('2/4 running')).toBeTruthy()
+    expect(within(section).getByText('Hermes')).toBeTruthy()
+    expect(within(section).getByText('Forge')).toBeTruthy()
+    expect(within(section).getByText('Atlas')).toBeTruthy()
+    expect(within(section).getByText('Orphan')).toBeTruthy()
+    expect(within(section).getAllByText('Running')).toHaveLength(2)
+
+    const stoppedBadge = within(section).getByText('Stopped')
+    expect(stoppedBadge.className).toContain('error')
+
+    const unknownBadge = within(section).getByText('Unknown')
+    expect(unknownBadge.className).toContain('warn')
+
+    expect(within(section).getAllByText('Shared gateway')).toHaveLength(2)
+    expect(within(section).getByText('Standalone')).toBeTruthy()
+    expect(within(section).getByText('webhook: connected')).toBeTruthy()
+    expect(within(section).getByText('discord: disconnected')).toBeTruthy()
+    expect(within(section).queryByText(/No separate connector/i)).toBeNull()
+
+    const rows = within(section).getAllByRole('listitem')
+    expect(rows).toHaveLength(4)
+    expect(rows[3].children).toHaveLength(1)
+  })
+
+  it('handles non-string status, transport, and connector state values safely', () => {
+    const data = {
+      ...BASE,
+      bots: [
+        {
+          id: 'default',
+          name: 'Hermes',
+          status: 123,
+          transport: 456,
+          platforms: [{ name: 'webhook', state: { bad: true } }],
+        },
+      ],
+    }
+    render(<HermesPage {...pageProps([hermesHost(data)])} />)
+    const section = screen.getByRole('region', { name: 'Bots' })
+    expect(within(section).getByText('0/1 running')).toBeTruthy()
+    const statusBadge = within(section).getByText('Unknown')
+    expect(statusBadge.className).toContain('warn')
+    const connectorBadge = within(section).getByText('webhook: unknown')
+    expect(connectorBadge.className).toContain('warn')
+  })
+
+  it('does not present stale bot rows as currently running', () => {
+    const data = {
+      ...BASE,
+      bots: [
+        {
+          id: 'default',
+          name: 'Hermes',
+          status: 'running',
+          transport: 'shared',
+          platforms: [{ name: 'webhook', state: 'connected' }],
+        },
+        {
+          id: 'forge',
+          name: 'Forge',
+          status: 'unknown',
+          transport: 'shared',
+        },
+      ],
+    }
+    render(<HermesPage {...pageProps([hermesHost(data, {}, 'ok', true)])} />)
+    const section = screen.getByRole('region', { name: 'Bots' })
+    expect(section.className).toContain('stale')
+    expect(within(section).getByText(/Stale/)).toBeTruthy()
+    expect(within(section).getByText(/Last reported state/)).toBeTruthy()
+    expect(within(section).queryByText('Running')).toBeNull()
+    const statusBadge = within(section).getByText('Last seen running')
+    expect(statusBadge.className).toContain('warn')
+    expect(statusBadge.className).not.toContain('ok')
+    const connectorBadge = within(section).getByText('webhook: connected')
+    expect(connectorBadge.className).not.toContain('ok')
+    expect(within(section).getByText('Last seen unknown')).toBeTruthy()
   })
 })

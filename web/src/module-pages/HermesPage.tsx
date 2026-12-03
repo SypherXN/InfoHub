@@ -30,7 +30,21 @@ type CronJob = {
   failure_streak?: number
 }
 
+type BotPlatform = {
+  name?: string
+  state?: string
+}
+
+type BotItem = {
+  id?: string
+  name?: string
+  status?: 'running' | 'stopped' | 'unknown' | string
+  transport?: 'shared' | 'standalone' | string
+  platforms?: BotPlatform[]
+}
+
 type HermesData = {
+  bots?: BotItem[]
   hermes?: {
     home?: string
     found?: boolean
@@ -107,7 +121,7 @@ export default function HermesPage({ hosts, moduleId = 'hermes' }: ModulePagePro
     <div className="page">
       <header className="page-header">
         <h1>Hermes Agent</h1>
-        <p className="muted">Gateway, webapp, plugins, skills and schedules on the host running Hermes</p>
+        <p className="muted">Gateway, bots, webapp, plugins, skills and schedules on the host running Hermes</p>
       </header>
 
       {views.length === 0 && (
@@ -200,6 +214,8 @@ function HermesCards({ host, view }: { host: HostSummary; view: ModuleDataView }
           </p>
         ))}
       </div>
+
+      <BotsCard bots={data.bots} stale={Boolean(view.stale)} observedAt={view.observed_at} />
 
       <div className="card-grid" style={{ marginTop: 12 }}>
         <div className="card" style={{ margin: 0 }}>
@@ -347,6 +363,149 @@ function HermesCards({ host, view }: { host: HostSummary; view: ModuleDataView }
       </section>
     </>
   )
+}
+
+function BotsCard({
+  bots,
+  stale,
+  observedAt,
+}: {
+  bots?: BotItem[]
+  stale: boolean
+  observedAt?: string
+}) {
+  if (!Array.isArray(bots)) return null
+
+  const runningCount = bots.filter(
+    (bot) => typeof bot?.status === 'string' && bot.status.trim().toLowerCase() === 'running',
+  ).length
+
+  return (
+    <section className={`card ${stale ? 'stale' : ''}`} aria-label="Bots" style={{ marginTop: 12 }}>
+      <h2 className="card-title-row" style={{ marginTop: 0, fontSize: 'inherit' }}>
+        Bots
+        {stale ? (
+          <span className="badge warn">
+            {observedAt ? `Stale · ${timeAgo(observedAt)}` : 'Stale'}
+          </span>
+        ) : (
+          <span className="muted small">
+            {bots.length > 0 ? `${runningCount}/${bots.length} running` : '0 detected'}
+          </span>
+        )}
+      </h2>
+
+      {stale && bots.length > 0 && (
+        <p className="muted small" style={{ margin: '0 0 8px' }}>
+          Last reported state — data is stale and may not reflect current status.
+        </p>
+      )}
+
+      {bots.length > 0 ? (
+        <ul className="list" style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+          {bots.map((bot, idx) => {
+            const label =
+              (typeof bot?.name === 'string' && bot.name) ||
+              (typeof bot?.id === 'string' && bot.id) ||
+              'Unnamed bot'
+            const transport = botTransportLabel(bot?.transport)
+            const platforms = Array.isArray(bot?.platforms) ? bot.platforms : []
+            const hasMeta = Boolean(transport) || platforms.length > 0
+            return (
+              <li
+                key={(typeof bot?.id === 'string' && bot.id) || (typeof bot?.name === 'string' && bot.name) || idx}
+                style={{
+                  padding: '6px 0',
+                  borderTop: idx > 0 ? '1px solid rgba(255,255,255,0.06)' : undefined,
+                }}
+              >
+                <div className="card-title-row" style={{ margin: 0 }}>
+                  <strong style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{label}</strong>
+                  <span
+                    className={`badge ${botStatusTone(bot?.status, stale)}`}
+                    style={{ whiteSpace: 'nowrap' }}
+                  >
+                    {botStatusLabel(bot?.status, stale)}
+                  </span>
+                </div>
+                {hasMeta && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      alignItems: 'center',
+                      gap: 6,
+                      marginTop: 4,
+                    }}
+                  >
+                    {transport && <span className="muted small">{transport}</span>}
+                    {platforms.map((platform, pIdx) => {
+                      const pName =
+                        typeof platform?.name === 'string' && platform.name ? platform.name : 'connector'
+                      const pState =
+                        typeof platform?.state === 'string' && platform.state ? platform.state : 'unknown'
+                      return (
+                        <span
+                          key={`${pName}:${pIdx}`}
+                          className={`badge ${connectorTone(platform?.state, stale)}`}
+                        >
+                          {pName}: {pState}
+                        </span>
+                      )
+                    })}
+                  </div>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="muted small" style={{ margin: 0 }}>
+          No bots reported
+        </p>
+      )}
+    </section>
+  )
+}
+
+function botStatusTone(status?: unknown, stale?: boolean): string {
+  if (stale) return 'warn'
+  const normalized = typeof status === 'string' ? status.trim().toLowerCase() : ''
+  if (normalized === 'running') return 'ok'
+  if (normalized === 'stopped') return 'error'
+  return 'warn'
+}
+
+function botStatusLabel(status?: unknown, stale?: boolean): string {
+  const raw = typeof status === 'string' ? status.trim() : ''
+  const normalized = raw.toLowerCase()
+  const base =
+    normalized === 'running'
+      ? 'running'
+      : normalized === 'stopped'
+        ? 'stopped'
+        : normalized === 'unknown' || !normalized
+          ? 'unknown'
+          : raw
+  if (stale) return `Last seen ${base}`
+  return base.charAt(0).toUpperCase() + base.slice(1)
+}
+
+function botTransportLabel(transport?: unknown): string {
+  if (typeof transport !== 'string') return ''
+  const trimmed = transport.trim()
+  const normalized = trimmed.toLowerCase()
+  if (normalized === 'shared') return 'Shared gateway'
+  if (normalized === 'standalone') return 'Standalone'
+  return trimmed
+}
+
+function connectorTone(state?: unknown, stale?: boolean): string {
+  if (stale) return ''
+  const normalized = typeof state === 'string' ? state.trim().toLowerCase() : ''
+  if (['connected', 'ok', 'ready', 'up', 'running', 'online'].includes(normalized)) return 'ok'
+  if (['error', 'failed', 'down', 'disconnected', 'offline'].includes(normalized)) return 'error'
+  return 'warn'
 }
 
 function IntegrationsCard({ data }: { data: HermesData }) {

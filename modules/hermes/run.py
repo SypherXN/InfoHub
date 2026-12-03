@@ -10,8 +10,10 @@ keys are read and none are emitted. Stdlib only.
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -28,6 +30,21 @@ OUTPUT_BUDGET = 60000  # module.json max_output_bytes is 65536
 CREATE_NO_WINDOW = 0x08000000
 KEY_RE = re.compile(r"^(\s*)([A-Za-z0-9_.-]+):\s*(.*)$")
 VERSION_RE = re.compile(r"Hermes Agent v([0-9][^ ]*) \(([^)]*)\)")
+PROFILE_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+ALLOWED_PLATFORM_STATES = {
+    "connected",
+    "disconnected",
+    "connecting",
+    "error",
+    "disabled",
+    "stopped",
+    "unknown",
+    "running",
+    "ok",
+    "degraded",
+    "starting",
+}
+START_TIME_TOLERANCE_SECONDS = 60.0
 
 
 # ---------------------------------------------------------------- primitives
@@ -37,12 +54,14 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
-def iso_from_epoch(value: Any) -> str | None:
+def epoch_from_hermes(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
     try:
         seconds = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
-    if seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         return None
     # Hermes writes gateway start_time in hundredths of a second (179627498268
     # for 2026-12-02T21:16:22). Accept seconds, hundredths, milliseconds and
@@ -53,14 +72,36 @@ def iso_from_epoch(value: Any) -> str | None:
         seconds = seconds / 1e3
     elif seconds >= 1e10:
         seconds = seconds / 100.0
+    return seconds
+
+
+def iso_from_epoch(value: Any) -> str | None:
+    seconds = epoch_from_hermes(value)
+    if seconds is None:
+        return None
     return datetime.fromtimestamp(seconds, timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def as_int(value: Any) -> int | None:
-    try:
-        return int(float(value))
-    except (TypeError, ValueError):
+    if isinstance(value, bool):
         return None
+    try:
+        num = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not math.isfinite(num):
+        return None
+    try:
+        return int(num)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def as_pid(value: Any) -> int | None:
+    pid = as_int(value)
+    if pid is None or pid <= 0 or pid > 0xFFFFFFFF:
+        return None
+    return pid
 
 
 def clamp(value: Any, limit: int = MAX_DESC) -> str:
@@ -240,6 +281,337 @@ def collect_gateway(home: str, status: dict[str, Any] | None) -> dict[str, Any]:
         except ValueError:
             pass
     return gateway
+
+
+def _lstat_non_link(path: str) -> os.stat_result | None:
+    try:
+        if os.path.islink(path):
+            return None
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if os.name == "nt" and getattr(st, "st_file_attributes", 0) & 0x0400:  # FILE_ATTRIBUTE_REPARSE_POINT
+        return None
+    return st
+
+
+def read_safe_json(base_dir: str, filename: str, max_bytes: int = 262144) -> Any:
+    path = os.path.join(base_dir, filename)
+    st = _lstat_non_link(path)
+    if st is None or not stat.S_ISREG(st.st_mode) or st.st_size > max_bytes:
+        return None
+    try:
+        real_base = os.path.realpath(base_dir)
+        real_path = os.path.realpath(path)
+        if real_path == real_base or os.path.commonpath([real_base, real_path]) != real_base:
+            return None
+        with open(real_path, "r", encoding="utf-8") as fh:
+            raw = fh.read(max_bytes + 1)
+        if len(raw.encode("utf-8")) > max_bytes:
+            return None
+        return json.loads(raw)
+    except (OSError, ValueError):
+        return None
+
+
+def verify_pid_identity(pid: int | None, expected_start_epoch: float | None = None) -> str:
+    """Return 'alive' (proven), 'dead' (missing/exited/reused), or 'unverified'."""
+    pid = as_pid(pid)
+    if pid is None:
+        return "unverified"
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+
+        class FILETIME(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+        kernel32.GetProcessTimes.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(FILETIME),
+            ctypes.POINTER(FILETIME),
+            ctypes.POINTER(FILETIME),
+            ctypes.POINTER(FILETIME),
+        ]
+        kernel32.GetProcessTimes.restype = wintypes.BOOL
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            err = ctypes.get_last_error()
+            return "dead" if err == 87 else "unverified"  # 87 = ERROR_INVALID_PARAMETER
+        try:
+            code = wintypes.DWORD()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return "unverified"
+            if code.value != 259:  # STILL_ACTIVE
+                return "dead"
+            if expected_start_epoch is None:
+                return "unverified"
+            creation, exit_t, kernel_t, user_t = FILETIME(), FILETIME(), FILETIME(), FILETIME()
+            if not kernel32.GetProcessTimes(
+                handle, ctypes.byref(creation), ctypes.byref(exit_t), ctypes.byref(kernel_t), ctypes.byref(user_t)
+            ):
+                return "unverified"
+            ft = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
+            proc_start_epoch = (ft - 116444736000000000) / 1e7
+            if abs(proc_start_epoch - expected_start_epoch) > START_TIME_TOLERANCE_SECONDS:
+                return "dead"  # PID reused by a different process
+            return "alive"
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return "unverified"
+    except ProcessLookupError:
+        return "dead"
+    except OSError:
+        return "unverified"
+
+
+def status_gateway_running(status: dict[str, Any] | None) -> bool | None:
+    if not isinstance(status, dict):
+        return None
+    if isinstance(status.get("gateway_running"), bool):
+        return status["gateway_running"]
+    if isinstance(status.get("gateway_state"), str):
+        st = status["gateway_state"].strip().lower()
+        if st == "running":
+            return True
+        if st in ("stopped", "down", "exited", "inactive", "dead"):
+            return False
+        if st == "unknown":
+            return None
+    components = status.get("components")
+    comp = components.get("gateway") if isinstance(components, dict) else None
+    if isinstance(comp, dict):
+        if isinstance(comp.get("running"), bool):
+            return comp["running"]
+        if isinstance(comp.get("state"), str):
+            st = comp["state"].strip().lower()
+            if st == "running":
+                return True
+            if st in ("stopped", "down", "exited", "inactive", "dead"):
+                return False
+            if st == "unknown":
+                return None
+        if isinstance(comp.get("status"), str):
+            st = comp["status"].strip().lower()
+            if st in ("ok", "running", "healthy"):
+                return True
+            if st in ("stopped", "down", "error", "unhealthy"):
+                return False
+            if st == "unknown":
+                return None
+    return None
+
+
+def format_bot_name(profile_id: str) -> str:
+    if profile_id == "default":
+        return "Hermes"
+    return profile_id.replace("-", " ").replace("_", " ").title()
+
+
+def extract_bot_platforms(state: dict[str, Any], profile_id: str, shared: bool) -> list[dict[str, str]]:
+    raw = state.get("platforms")
+    if not isinstance(raw, dict):
+        return []
+    platforms: list[dict[str, str]] = []
+    for key, val in raw.items():
+        key_str = str(key)
+        if ":" in key_str:
+            owner, plat_name = key_str.split(":", 1)
+            if owner != profile_id:
+                continue
+        else:
+            if shared and profile_id != "default":
+                continue
+            plat_name = key_str
+        plat_name = clamp(plat_name, 60)
+        if not plat_name:
+            continue
+        st: Any = None
+        if isinstance(val, dict):
+            st = val.get("state") or val.get("status")
+            if st is None and isinstance(val.get("connected"), bool):
+                st = "connected" if val["connected"] else "disconnected"
+        elif isinstance(val, bool):
+            st = "connected" if val else "disconnected"
+        elif isinstance(val, str):
+            st = val
+        if st is not None:
+            norm = str(st).strip().lower()
+            safe_state = norm if norm in ALLOWED_PLATFORM_STATES else "unknown"
+            platforms.append({"name": plat_name, "state": safe_state})
+    return sorted(platforms, key=lambda p: p["name"])
+
+
+def inspect_runtime(base_dir: str, filename: str, status: dict[str, Any] | None = None, is_base: bool = False) -> dict[str, Any]:
+    raw = read_safe_json(base_dir, filename)
+    status_running = status_gateway_running(status) if is_base else None
+    if not isinstance(raw, dict):
+        if is_base and status_running is True:
+            return {"status": "running", "live_mux": False, "state": {}, "has_state": False}
+        if is_base and status_running is False:
+            return {"status": "stopped", "live_mux": False, "state": {}, "has_state": False}
+        return {"status": "unknown", "live_mux": False, "state": {}, "has_state": False}
+
+    gw_state = str(raw.get("gateway_state") or "").strip().lower()
+    pid = as_pid(raw.get("pid"))
+    start_epoch = epoch_from_hermes(raw.get("start_time"))
+    dated_consistent = start_epoch is not None and start_epoch <= time.time() + START_TIME_TOLERANCE_SECONDS
+    pid_identity = verify_pid_identity(pid, start_epoch if dated_consistent else None)
+
+    status_pid = None
+    if is_base and isinstance(status, dict):
+        status_pid = as_pid(status.get("pid"))
+        if status_pid is None:
+            components = status.get("components")
+            gw_comp = components.get("gateway") if isinstance(components, dict) else None
+            if isinstance(gw_comp, dict):
+                status_pid = as_pid(gw_comp.get("pid"))
+    pid_mismatch = status_pid is not None and pid is not None and status_pid != pid
+
+    if is_base and status_running is False:
+        return {"status": "stopped", "live_mux": False, "state": {}, "has_state": True}
+
+    if gw_state in ("stopped", "exited", "inactive", "dead") or (raw.get("exit_reason") and gw_state != "running"):
+        if is_base and status_running is True:
+            return {"status": "unknown", "live_mux": False, "state": {}, "has_state": True}
+        return {"status": "stopped", "live_mux": False, "state": {}, "has_state": True}
+
+    if gw_state == "running":
+        if pid_identity == "dead" or pid_mismatch:
+            return {"status": "unknown" if status_running is True else "stopped", "live_mux": False, "state": {}, "has_state": True}
+        if is_base:
+            if status_running is True and pid_identity == "alive" and dated_consistent:
+                return {"status": "running", "live_mux": True, "state": raw, "has_state": True}
+            if status_running is True:
+                return {"status": "running", "live_mux": False, "state": {}, "has_state": True}
+            return {"status": "unknown", "live_mux": False, "state": {}, "has_state": True}
+        if pid_identity == "alive":
+            return {"status": "running", "live_mux": False, "state": raw, "has_state": True}
+        return {"status": "unknown", "live_mux": False, "state": {}, "has_state": True}
+
+    if is_base and status_running is True:
+        return {"status": "running", "live_mux": False, "state": {}, "has_state": True}
+    return {"status": "unknown", "live_mux": False, "state": {}, "has_state": True}
+
+
+def is_safe_profile_dir(profiles_dir: str, entry: str) -> str | None:
+    if entry == "default" or entry.startswith(".") or not PROFILE_SLUG_RE.fullmatch(entry):
+        return None
+    candidate = os.path.join(profiles_dir, entry)
+    st = _lstat_non_link(candidate)
+    if st is None or not stat.S_ISDIR(st.st_mode):
+        return None
+    try:
+        real_base = os.path.realpath(profiles_dir)
+        real_cand = os.path.realpath(candidate)
+        if real_cand == real_base or os.path.commonpath([real_base, real_cand]) != real_base:
+            return None
+    except (OSError, ValueError):
+        return None
+    return real_cand
+
+
+def discover_profiles(home: str, base_rt: dict[str, Any]) -> tuple[list[str], dict[str, str]]:
+    dir_profiles: dict[str, str] = {}
+    profiles_dir = os.path.join(home, "profiles")
+    st = _lstat_non_link(profiles_dir)
+    if st is not None and stat.S_ISDIR(st.st_mode):
+        try:
+            real_home = os.path.realpath(home)
+            real_profiles = os.path.realpath(profiles_dir)
+            if real_profiles != real_home and os.path.commonpath([real_home, real_profiles]) == real_home:
+                entries = os.listdir(real_profiles)
+            else:
+                entries = []
+        except (OSError, ValueError):
+            entries = []
+        for entry in entries:
+            safe_dir = is_safe_profile_dir(real_profiles, entry)
+            if safe_dir:
+                dir_profiles[entry] = safe_dir
+    names: set[str] = set(dir_profiles.keys())
+    if base_rt.get("live_mux"):
+        base_state = base_rt.get("state") or {}
+        served = base_state.get("served_profiles")
+        if isinstance(served, list):
+            for item in served:
+                if isinstance(item, str) and item != "default" and PROFILE_SLUG_RE.fullmatch(item):
+                    names.add(item)
+        parked = base_state.get("parked_profiles")
+        if isinstance(parked, (dict, list)):
+            for item in parked:
+                if isinstance(item, str) and item != "default" and PROFILE_SLUG_RE.fullmatch(item):
+                    names.add(item)
+    return ["default", *sorted(names)], dir_profiles
+
+
+def collect_bots(home: str, status: dict[str, Any] | None) -> list[dict[str, Any]]:
+    base_rt = inspect_runtime(home, "gateway_state.json", status=status, is_base=True)
+    base_state = base_rt.get("state") or {}
+    served: set[str] = set()
+    parked: set[str] = set()
+    if base_rt["live_mux"]:
+        raw_served = base_state.get("served_profiles")
+        if isinstance(raw_served, list):
+            served = {p for p in raw_served if isinstance(p, str) and (p == "default" or PROFILE_SLUG_RE.fullmatch(p))}
+        raw_parked = base_state.get("parked_profiles")
+        if isinstance(raw_parked, (dict, list)):
+            parked = {p for p in raw_parked if isinstance(p, str) and (p == "default" or PROFILE_SLUG_RE.fullmatch(p))}
+    mux_has_others = any(p != "default" for p in (served | parked))
+
+    profile_ids, dir_profiles = discover_profiles(home, base_rt)
+    bots: list[dict[str, Any]] = []
+    for profile_id in profile_ids:
+        bot: dict[str, Any] = {"id": profile_id, "name": format_bot_name(profile_id)}
+        if profile_id == "default":
+            if base_rt["live_mux"]:
+                if "default" in parked and "default" not in served:
+                    bot["status"] = "stopped"
+                    bot["transport"] = "shared"
+                else:
+                    bot["status"] = "running"
+                    bot["transport"] = "shared" if mux_has_others else "standalone"
+                    plats = extract_bot_platforms(base_state, profile_id, shared=mux_has_others)
+                    if plats:
+                        bot["platforms"] = plats
+            else:
+                bot["status"] = base_rt["status"]
+            bots.append(bot)
+            continue
+
+        profile_dir = dir_profiles.get(profile_id)
+        own_rt = inspect_runtime(profile_dir, "gateway_state.json", is_base=False) if profile_dir else {"status": "unknown", "live_mux": False, "state": {}, "has_state": False}
+        if own_rt["status"] == "running":
+            bot["status"] = "running"
+            bot["transport"] = "standalone"
+            plats = extract_bot_platforms(own_rt["state"], profile_id, shared=False)
+            if plats:
+                bot["platforms"] = plats
+        elif base_rt["live_mux"] and profile_id in served:
+            bot["status"] = "running"
+            bot["transport"] = "shared"
+            plats = extract_bot_platforms(base_state, profile_id, shared=True)
+            if plats:
+                bot["platforms"] = plats
+        elif base_rt["live_mux"] and profile_id in parked:
+            bot["status"] = "stopped"
+            bot["transport"] = "shared"
+        elif own_rt["status"] == "stopped":
+            bot["status"] = "stopped"
+        else:
+            bot["status"] = "unknown"
+        bots.append(bot)
+    return bots
 
 
 def collect_webapp(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -578,7 +950,8 @@ def resolve_home(settings: dict[str, Any]) -> str:
 
 def fit_payload(payload: dict[str, Any], limit: int = OUTPUT_BUDGET) -> dict[str, Any]:
     def size() -> int:
-        return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        # Match main(): json.dumps defaults to ensure_ascii=True (escaped ASCII bytes).
+        return len(json.dumps(payload).encode("ascii"))
 
     if size() <= limit:
         return payload
@@ -592,6 +965,28 @@ def fit_payload(payload: dict[str, Any], limit: int = OUTPUT_BUDGET) -> dict[str
     plugins["items"] = (plugins.get("items") or [])[:60]
     skills = payload.get("skills") or {}
     skills["items"] = (skills.get("items") or [])[:24]
+    if size() <= limit:
+        return payload
+    for bot in payload.get("bots") or []:
+        bot.pop("platforms", None)
+    if size() <= limit:
+        return payload
+    cron = payload.get("cron") or {}
+    if isinstance(cron.get("items"), list):
+        cron["items"] = cron["items"][:24]
+    if isinstance(plugins.get("items"), list):
+        plugins["items"] = []
+    if isinstance(skills.get("items"), list):
+        skills["items"] = []
+    if size() <= limit:
+        return payload
+    bots = payload.get("bots")
+    if isinstance(bots, list) and bots:
+        while bots and size() > limit:
+            bots.pop()
+        notes = payload.get("notes")
+        if isinstance(notes, list):
+            notes.append("bot list truncated to fit output budget")
     return payload
 
 
@@ -613,6 +1008,7 @@ def collect(settings: dict[str, Any]) -> dict[str, Any]:
     webapp, status = collect_webapp(cfg)
     out["webapp"] = webapp
     out["gateway"] = collect_gateway(home, status)
+    out["bots"] = collect_bots(home, status)
     out["plugins"] = collect_plugins(home)
     out["skills"] = collect_skills(home)
     out["cron"] = collect_cron(home)

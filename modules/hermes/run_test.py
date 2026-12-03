@@ -171,5 +171,323 @@ class ResolveAndFitTest(unittest.TestCase):
         self.assertEqual(json.loads(text)["description"], "café — arrow → 3×")
 
 
+class BotsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = self.tmp.name
+        write(os.path.join(self.home, "config.yaml"), "webapp:\n  port: 9119\n")
+        self.recent_ts = 1700000000
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_real_shaped_mux_both_running_and_webhook_not_claimed_on_named(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["default", "forge"],
+                    "parked_profiles": {},
+                    "platforms": {"webhook": {"state": "connected"}},
+                }
+            ),
+        )
+        status = {"overall": "ok", "gateway_running": True}
+        with mock.patch.object(run, "verify_pid_identity", return_value="alive"):
+            bots = run.collect_bots(self.home, status)
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual([b["id"] for b in bots], ["default", "forge"])
+        self.assertEqual(by_id["default"]["name"], "Hermes")
+        self.assertEqual(by_id["default"]["status"], "running")
+        self.assertEqual(by_id["default"]["transport"], "shared")
+        self.assertEqual(by_id["default"]["platforms"], [{"name": "webhook", "state": "connected"}])
+        self.assertEqual(by_id["forge"]["name"], "Forge")
+        self.assertEqual(by_id["forge"]["status"], "running")
+        self.assertEqual(by_id["forge"]["transport"], "shared")
+        self.assertNotIn("platforms", by_id["forge"])
+
+    def test_per_profile_connector_labels_whitelisted_and_parked(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        os.makedirs(os.path.join(self.home, "profiles", "idle"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["default", "forge"],
+                    "parked_profiles": {"idle": {"reason": "paused"}},
+                    "platforms": {
+                        "webhook": {"state": "connected"},
+                        "forge:telegram": {"state": "connected"},
+                        "forge:slack": {"state": "secret-leak-detail"},
+                    },
+                }
+            ),
+        )
+        with mock.patch.object(run, "verify_pid_identity", return_value="alive"):
+            bots = run.collect_bots(self.home, {"gateway_running": True})
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual(
+            by_id["forge"]["platforms"],
+            [{"name": "slack", "state": "unknown"}, {"name": "telegram", "state": "connected"}],
+        )
+        self.assertEqual(by_id["idle"]["status"], "stopped")
+        self.assertEqual(by_id["idle"]["transport"], "shared")
+
+    def test_unknown_when_live_evidence_absent_or_corrupt(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps({"gateway_state": "running", "pid": 4321, "start_time": self.recent_ts, "served_profiles": ["default", "forge"]}),
+        )
+        with mock.patch.object(run, "verify_pid_identity", return_value="unverified"):
+            bots = run.collect_bots(self.home, None)
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual(by_id["default"]["status"], "unknown")
+        self.assertEqual(by_id["forge"]["status"], "unknown")
+
+        write(os.path.join(self.home, "gateway_state.json"), "{corrupt")
+        bots_corrupt = run.collect_bots(self.home, None)
+        self.assertTrue(all(b["status"] == "unknown" for b in bots_corrupt))
+
+    def test_negative_api_blocks_borrowed_running_and_malformed_components(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["default", "forge"],
+                }
+            ),
+        )
+        with mock.patch.object(run, "verify_pid_identity", return_value="alive"):
+            bots = run.collect_bots(self.home, {"gateway_running": False})
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual(by_id["default"]["status"], "stopped")
+        self.assertEqual(by_id["forge"]["status"], "unknown")
+
+        self.assertIsNone(run.status_gateway_running({"components": "bad"}))
+        self.assertIsNone(run.status_gateway_running({"components": {"gateway": None}}))
+        self.assertIsNone(run.status_gateway_running({"gateway_state": "unknown"}))
+        self.assertIs(run.status_gateway_running({"components": {"gateway": {"state": "stopped"}}}), False)
+
+    def test_stale_pid_reuse_and_unverified_standalone(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        os.makedirs(os.path.join(self.home, "profiles", "beta"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps({"gateway_state": "running", "pid": 1111, "start_time": self.recent_ts, "served_profiles": ["default", "forge"]}),
+        )
+        write(
+            os.path.join(self.home, "profiles", "forge", "gateway_state.json"),
+            json.dumps({"gateway_state": "running", "pid": 2222, "start_time": self.recent_ts, "platforms": {"telegram": {"state": "connected"}}}),
+        )
+        write(
+            os.path.join(self.home, "profiles", "beta", "gateway_state.json"),
+            json.dumps({"gateway_state": "running", "pid": 3333, "start_time": self.recent_ts}),
+        )
+
+        def fake_identity(pid, _start):
+            if pid == 2222:
+                return "alive"
+            if pid == 3333:
+                return "unverified"
+            return "dead"
+
+        with mock.patch.object(run, "verify_pid_identity", side_effect=fake_identity):
+            bots = run.collect_bots(self.home, {"gateway_running": True})
+        by_id = {b["id"]: b for b in bots}
+        # base pid 1111 is dead/reused while API says running -> base unknown, live_mux False
+        self.assertEqual(by_id["default"]["status"], "unknown")
+        self.assertEqual(by_id["forge"]["status"], "running")
+        self.assertEqual(by_id["forge"]["transport"], "standalone")
+        self.assertEqual(by_id["beta"]["status"], "unknown")
+
+    def test_traversal_and_runtime_only_paths_ignored(self):
+        os.makedirs(os.path.join(self.home, "profiles"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["default", "../escape", "C:\\evil", "valid-bot"],
+                }
+            ),
+        )
+        with (
+            mock.patch.object(run, "verify_pid_identity", return_value="alive"),
+            mock.patch.object(run, "inspect_runtime", wraps=run.inspect_runtime) as spy,
+        ):
+            bots = run.collect_bots(self.home, {"gateway_running": True})
+        ids = [b["id"] for b in bots]
+        self.assertEqual(ids, ["default", "valid-bot"])
+        # inspect_runtime is only called for base gateway_state.json, never for runtime-only strings
+        self.assertEqual(spy.call_count, 1)
+
+    def test_dynamic_new_profile_and_safe_output(self):
+        os.makedirs(os.path.join(self.home, "profiles", "atlas-ops"), exist_ok=True)
+        write(
+            os.path.join(self.home, "profiles", "atlas-ops", "config.yaml"),
+            "model:\n  api_key: SECRET_PROFILE_KEY\nplatforms:\n  telegram:\n    token: SECRET_BOT_TOKEN\n",
+        )
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps({"gateway_state": "running", "pid": 4321, "start_time": self.recent_ts, "served_profiles": ["default", "atlas-ops"]}),
+        )
+        with (
+            mock.patch.object(run, "verify_pid_identity", return_value="alive"),
+            mock.patch.object(run, "fetch_json", return_value={"overall": "ok", "gateway_running": True}),
+            mock.patch.object(run, "collect_version", return_value={"cli": False}),
+            mock.patch.object(run, "collect_plugins", return_value={"cli_ok": False, "cli_error": "no cli", "items": []}),
+        ):
+            data = run.collect({"hermes_home": self.home})
+        by_id = {b["id"]: b for b in data["bots"]}
+        self.assertIn("atlas-ops", by_id)
+        self.assertEqual(by_id["atlas-ops"]["id"], "atlas-ops")
+        self.assertEqual(by_id["atlas-ops"]["name"], "Atlas Ops")
+        self.assertEqual(by_id["atlas-ops"]["status"], "running")
+        self.assertEqual(by_id["atlas-ops"]["transport"], "shared")
+        serialized = json.dumps(data)
+        self.assertNotIn("SECRET_PROFILE_KEY", serialized)
+        self.assertNotIn("SECRET_BOT_TOKEN", serialized)
+
+    def test_unverified_base_pid_omits_transport_connectors_and_blocks_mux(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["default", "forge"],
+                    "platforms": {"webhook": {"state": "connected"}, "forge:telegram": {"state": "connected"}},
+                }
+            ),
+        )
+        with mock.patch.object(run, "verify_pid_identity", return_value="unverified"):
+            bots = run.collect_bots(self.home, {"gateway_running": True})
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual(by_id["default"]["status"], "running")
+        self.assertNotIn("transport", by_id["default"])
+        self.assertNotIn("platforms", by_id["default"])
+        self.assertEqual(by_id["forge"]["status"], "unknown")
+        self.assertNotIn("transport", by_id["forge"])
+
+    def test_stopped_record_conflicting_with_positive_api_is_unknown(self):
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps({"gateway_state": "stopped", "pid": 4321, "start_time": self.recent_ts}),
+        )
+        bots = run.collect_bots(self.home, {"gateway_running": True})
+        self.assertEqual(bots[0]["status"], "unknown")
+        self.assertNotIn("transport", bots[0])
+
+    def test_parked_default_and_blank_platform_names_and_numeric_guards(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        write(
+            os.path.join(self.home, "gateway_state.json"),
+            json.dumps(
+                {
+                    "gateway_state": "running",
+                    "pid": 4321,
+                    "start_time": self.recent_ts,
+                    "served_profiles": ["forge", "bad/name"],
+                    "parked_profiles": {"default": {"reason": "paused"}},
+                    "platforms": {
+                        "": {"state": "connected"},
+                        "   ": {"state": "connected"},
+                        "forge:   ": {"state": "connected"},
+                        "forge:telegram": {"state": "connected"},
+                    },
+                }
+            ),
+        )
+        with mock.patch.object(run, "verify_pid_identity", return_value="alive"):
+            bots = run.collect_bots(self.home, {"gateway_running": True})
+        by_id = {b["id"]: b for b in bots}
+        self.assertEqual(by_id["default"]["status"], "stopped")
+        self.assertEqual(by_id["default"]["transport"], "shared")
+        self.assertNotIn("platforms", by_id["default"])
+        self.assertEqual(by_id["forge"]["status"], "running")
+        self.assertEqual(by_id["forge"]["platforms"], [{"name": "telegram", "state": "connected"}])
+        self.assertNotIn("bad/name", by_id)
+
+        self.assertIsNone(run.as_int(True))
+        self.assertIsNone(run.as_int(float("inf")))
+        self.assertIsNone(run.as_int(float("nan")))
+        self.assertIsNone(run.as_pid(0))
+        self.assertIsNone(run.as_pid(-5))
+        self.assertIsNone(run.as_pid(0x100000000))
+        self.assertIsNone(run.as_pid(True))
+        self.assertIsNone(run.epoch_from_hermes(True))
+        self.assertIsNone(run.epoch_from_hermes(float("nan")))
+
+    def test_links_reparse_and_oversized_runtime_rejected(self):
+        os.makedirs(os.path.join(self.home, "profiles", "forge"), exist_ok=True)
+        state_path = os.path.join(self.home, "gateway_state.json")
+        write(state_path, json.dumps({"gateway_state": "running", "pid": 4321, "start_time": self.recent_ts}))
+        with mock.patch.object(run.os.path, "islink", side_effect=lambda p: p == state_path):
+            self.assertIsNone(run.read_safe_json(self.home, "gateway_state.json"))
+        profiles_root = os.path.join(self.home, "profiles")
+        with mock.patch.object(run.os.path, "islink", side_effect=lambda p: p == profiles_root):
+            ids, dirs = run.discover_profiles(self.home, {"live_mux": False, "state": {}})
+        self.assertEqual(ids, ["default"])
+        self.assertEqual(dirs, {})
+        self.assertIsNone(run.read_safe_json(self.home, "gateway_state.json", max_bytes=10))
+
+    def test_fit_payload_escaped_budget_drops_bot_detail_before_truncating_roster(self):
+        payload = {
+            "plugins": {"items": [{"name": "p", "description": "\u2014" * 200}]},
+            "skills": {"items": [{"name": "s", "description": "\u2014" * 200}]},
+            "bots": [
+                {
+                    "id": f"bot-{i}",
+                    "name": f"Bot {i}",
+                    "status": "running",
+                    "transport": "shared",
+                    "platforms": [{"name": "telegram", "state": "connected"}, {"name": "discord", "state": "connected"}],
+                }
+                for i in range(12)
+            ],
+            "notes": [],
+        }
+        # Budget large enough for the 12-bot roster without platforms, too small with platforms
+        no_platforms_len = len(
+            json.dumps(
+                {
+                    "plugins": {"items": [{"name": "p", "description": ""}]},
+                    "skills": {"items": [{"name": "s", "description": ""}]},
+                    "bots": [{k: v for k, v in b.items() if k != "platforms"} for b in payload["bots"]],
+                    "notes": [],
+                }
+            ).encode("ascii")
+        )
+        fitted = run.fit_payload(payload, limit=no_platforms_len + 20)
+        self.assertEqual(len(fitted["bots"]), 12)
+        self.assertTrue(all("platforms" not in b for b in fitted["bots"]))
+        self.assertLessEqual(len(json.dumps(fitted).encode("ascii")), no_platforms_len + 20)
+
+        # Pathological bot count truncates roster and records a note
+        huge = {
+            "bots": [{"id": f"bot-{i}", "name": f"Bot {i}", "status": "running"} for i in range(200)],
+            "notes": [],
+        }
+        fitted_huge = run.fit_payload(huge, limit=600)
+        self.assertLess(len(fitted_huge["bots"]), 200)
+        self.assertIn("bot list truncated to fit output budget", fitted_huge["notes"])
+
+
 if __name__ == "__main__":
     unittest.main()
