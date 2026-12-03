@@ -167,6 +167,13 @@ WAN TCP/HTTP probes are collected by the **agent** and shown on **System → Net
 - UI: System tab (`web/src/module-pages/SystemPage.tsx`) — latest sample + 7-day charts; no separate inner tab
 - Setup: see [`modules/speedtest/README.md`](../modules/speedtest/README.md)
 
+### Hermes Agent
+
+`modules/hermes` - reports a local Hermes Agent install: version/update state, gateway process, webapp health, the full plugin inventory (bundled plus community catalog/git installs), installed skills, cron jobs, MCP servers and configured platforms. Reads `config.yaml` for whitelisted keys only; never emits credentials.
+
+- UI: `web/src/module-pages/HermesPage.tsx` (`ui_page_id: hermes`)
+- Setup: see [`modules/hermes/README.md`](../modules/hermes/README.md)
+
 ### AMP + playit correlation
 
 When both **amp** and **playit** modules are enabled on any hosts, the dashboard adds a core **Game Access** page (`ui_page_id: amp-playit`) that matches AMP instances to playit tunnels by name (no extra collector).

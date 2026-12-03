@@ -25,6 +25,7 @@ describe('module page registry', () => {
     expect(ids).toContain('desk')
     expect(ids).toContain('minecraft')
     expect(ids).toContain('aiusage')
+    expect(ids).toContain('hermes')
   })
 
   it('falls back to unsupported for unknown ids', () => {

@@ -552,6 +552,23 @@ button.card { cursor: pointer; width: 100%; }
   font-weight: 500;
   font-size: 13px;
 }
+.hermes-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+.hermes-table th,
+.hermes-table td {
+  padding: 7px 10px 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+.hermes-table thead th {
+  color: #8b93a7;
+  font-weight: 500;
+  font-size: 13px;
+}
 .event-log {
   list-style: none;
   margin: 8px 0 0;
