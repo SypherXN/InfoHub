@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +31,8 @@ const (
 	pairingCodeAttempts   = 20
 	pairingPollIntervalS  = 2
 	defaultModuleInterval = 5 * time.Minute
+	retentionBatchSize    = 5000
+	sqliteBusyTimeoutMs   = 5000
 )
 
 func moduleStaleAfter(hostStale time.Duration, intervalSec int) time.Duration {
@@ -60,7 +64,7 @@ func Open(dataDir string, staleAfter time.Duration, migrationSQL string) (*Store
 		return nil, err
 	}
 	dbPath := filepath.Join(dataDir, "infohub.db")
-	db, err := sql.Open("sqlite", dbPath+"?_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)")
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(%d)&_pragma=foreign_keys(ON)", dbPath, sqliteBusyTimeoutMs))
 	if err != nil {
 		return nil, err
 	}
@@ -157,28 +161,8 @@ func (s *Store) Enroll(req models.EnrollRequest) (models.EnrollResponse, error) 
 		return models.EnrollResponse{}, fmt.Errorf("%w: invalid role", ErrUnauthorized)
 	}
 	hash := auth.HashToken(req.Token)
-	var role models.Role
-	var expiresAt, usedAt sql.NullString
-	err := s.db.QueryRow(`SELECT role, expires_at, used_at FROM enrollment_tokens WHERE token_hash=?`, hash).
-		Scan(&role, &expiresAt, &usedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return models.EnrollResponse{}, ErrUnauthorized
-	}
-	if err != nil {
-		return models.EnrollResponse{}, err
-	}
-	if usedAt.Valid {
-		return models.EnrollResponse{}, ErrUnauthorized
-	}
-	exp, err := time.Parse(time.RFC3339, expiresAt.String)
-	if err != nil || time.Now().UTC().After(exp) {
-		return models.EnrollResponse{}, ErrUnauthorized
-	}
-	if role != req.Role {
-		return models.EnrollResponse{}, ErrUnauthorized
-	}
-
-	now := time.Now().UTC().Format(time.RFC3339)
+	nowTime := time.Now().UTC()
+	now := nowTime.Format(time.RFC3339)
 
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -186,18 +170,38 @@ func (s *Store) Enroll(req models.EnrollRequest) (models.EnrollResponse, error) 
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	deviceID, hostID, cred, err := s.mintDevice(tx, role, req.Hostname, req.OS, req.Arch, req.AgentVersion, now)
+	res, err := tx.Exec(
+		`UPDATE enrollment_tokens SET used_at=? WHERE token_hash=? AND role=? AND used_at IS NULL`,
+		now, hash, req.Role,
+	)
 	if err != nil {
 		return models.EnrollResponse{}, err
 	}
-	_, err = tx.Exec(`UPDATE enrollment_tokens SET used_at=? WHERE token_hash=?`, now, hash)
+	n, err := res.RowsAffected()
+	if err != nil {
+		return models.EnrollResponse{}, err
+	}
+	if n == 0 {
+		return models.EnrollResponse{}, ErrUnauthorized
+	}
+
+	var expiresAt string
+	if err := tx.QueryRow(`SELECT expires_at FROM enrollment_tokens WHERE token_hash=?`, hash).Scan(&expiresAt); err != nil {
+		return models.EnrollResponse{}, err
+	}
+	exp, err := time.Parse(time.RFC3339, expiresAt)
+	if err != nil || nowTime.After(exp) {
+		return models.EnrollResponse{}, ErrUnauthorized
+	}
+
+	deviceID, hostID, cred, err := s.mintDevice(tx, req.Role, req.Hostname, req.OS, req.Arch, req.AgentVersion, now)
 	if err != nil {
 		return models.EnrollResponse{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return models.EnrollResponse{}, err
 	}
-	return models.EnrollResponse{DeviceID: deviceID, HostID: hostID, Credential: cred, Role: role}, nil
+	return models.EnrollResponse{DeviceID: deviceID, HostID: hostID, Credential: cred, Role: req.Role}, nil
 }
 
 func (s *Store) mintDevice(tx *sql.Tx, role models.Role, hostname, os, arch, agentVersion, now string) (deviceID, hostID, cred string, err error) {
@@ -248,8 +252,8 @@ func (s *Store) Heartbeat(hostID string, hb models.Heartbeat) error {
 
 func (s *Store) IngestMetrics(hostID string, batch models.MetricBatch) error {
 	if batch.IdempotencyKey != "" {
-		var existing string
-		err := s.db.QueryRow(`SELECT key FROM idempotency_keys WHERE key=?`, batch.IdempotencyKey).Scan(&existing)
+		var exists int
+		err := s.db.QueryRow(`SELECT 1 FROM idempotency_keys WHERE key=?`, batch.IdempotencyKey).Scan(&exists)
 		if err == nil {
 			return nil
 		}
@@ -266,6 +270,22 @@ func (s *Store) IngestMetrics(hostID string, batch models.MetricBatch) error {
 
 	now := time.Now().UTC()
 	nowStr := now.Format(time.RFC3339)
+	if batch.IdempotencyKey != "" {
+		res, err := tx.Exec(
+			`INSERT INTO idempotency_keys(key, host_id, created_at) VALUES (?,?,?) ON CONFLICT(key) DO NOTHING`,
+			batch.IdempotencyKey, hostID, nowStr,
+		)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return nil
+		}
+	}
 	for _, m := range batch.Metrics {
 		labels, _ := json.Marshal(m.Labels)
 		obs := m.ObservedAt
@@ -301,12 +321,6 @@ func (s *Store) IngestMetrics(hostID string, batch models.MetricBatch) error {
 		_, err = tx.Exec(`INSERT INTO host_state(host_id, state_json, observed_at) VALUES (?,?,?)
 			ON CONFLICT(host_id) DO UPDATE SET state_json=excluded.state_json, observed_at=excluded.observed_at`,
 			hostID, string(stateJSON), nowStr)
-		if err != nil {
-			return err
-		}
-	}
-	if batch.IdempotencyKey != "" {
-		_, err = tx.Exec(`INSERT INTO idempotency_keys(key, host_id, created_at) VALUES (?,?,?)`, batch.IdempotencyKey, hostID, nowStr)
 		if err != nil {
 			return err
 		}
@@ -493,14 +507,106 @@ func (s *Store) History(hostID, metric string, since time.Time) (models.HistoryR
 }
 
 func (s *Store) Retain(olderThan time.Duration) (int64, error) {
+	return s.RetainContext(context.Background(), olderThan)
+}
+
+// RetainContext prunes expired rows in bounded batches and then checkpoints the
+// WAL. Cancelling ctx stops between (and interrupts within) batches.
+func (s *Store) RetainContext(ctx context.Context, olderThan time.Duration) (int64, error) {
 	cutoff := time.Now().UTC().Add(-olderThan).Format(time.RFC3339)
-	res, err := s.db.Exec(`DELETE FROM metric_samples WHERE observed_at < ?`, cutoff)
+	samples, err := s.deleteBatched(
+		ctx,
+		`DELETE FROM metric_samples WHERE id IN (SELECT id FROM metric_samples WHERE observed_at < ? LIMIT ?)`,
+		cutoff, retentionBatchSize,
+	)
 	if err != nil {
-		return 0, err
+		return samples, err
 	}
-	n, _ := res.RowsAffected()
-	_, _ = s.db.Exec(`DELETE FROM idempotency_keys WHERE created_at < ?`, cutoff)
-	return n, nil
+	if _, err := s.deleteBatched(
+		ctx,
+		`DELETE FROM idempotency_keys WHERE rowid IN (SELECT rowid FROM idempotency_keys WHERE created_at < ? LIMIT ?)`,
+		cutoff, retentionBatchSize,
+	); err != nil {
+		return samples, err
+	}
+	if err := s.checkpointWAL(ctx); err != nil {
+		return samples, fmt.Errorf("wal checkpoint: %w", err)
+	}
+	return samples, nil
+}
+
+// restoreBusyTimeoutSQL resets a connection's busy_timeout to the pool default.
+// It is a variable only so tests can force a restore failure.
+var restoreBusyTimeoutSQL = fmt.Sprintf(`PRAGMA busy_timeout=%d`, sqliteBusyTimeoutMs)
+
+func (s *Store) checkpointWAL(ctx context.Context) error {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return checkpointConn(ctx, conn)
+}
+
+// checkpointConn runs a PASSIVE then a non-blocking TRUNCATE checkpoint on conn.
+// TRUNCATE runs with busy_timeout=0 so it never holds the writer lock waiting on
+// readers; if it is busy the next retention cycle retries. The pool-default
+// busy_timeout is always restored; if that fails for any reason the connection
+// is discarded rather than returned to the pool with busy_timeout=0.
+func checkpointConn(ctx context.Context, conn *sql.Conn) error {
+	var busy, logFrames, checkpointed int
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(PASSIVE)`).Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return err
+	}
+
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout=0`); err != nil {
+		// State of the pragma is unknown if the call was interrupted; make sure.
+		restoreBusyTimeoutOrDiscard(conn)
+		return err
+	}
+	defer restoreBusyTimeoutOrDiscard(conn)
+
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return err
+	}
+	if busy != 0 {
+		slog.Warn("wal checkpoint busy, will retry next retention cycle", "log_frames", logFrames, "checkpointed", checkpointed)
+	}
+	return nil
+}
+
+// restoreBusyTimeoutOrDiscard uses a fresh context so it still runs after the
+// caller's context was cancelled. On any failure the underlying driver
+// connection is marked bad so database/sql drops it on Close.
+func restoreBusyTimeoutOrDiscard(conn *sql.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := conn.ExecContext(ctx, restoreBusyTimeoutSQL); err != nil {
+		slog.Warn("restore sqlite busy_timeout after wal checkpoint failed; discarding connection", "err", err)
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	}
+}
+
+func (s *Store) deleteBatched(ctx context.Context, query, cutoff string, batchSize int) (int64, error) {
+	var total int64
+	for {
+		if err := ctx.Err(); err != nil {
+			return total, err
+		}
+		res, err := s.db.ExecContext(ctx, query, cutoff, batchSize)
+		if err != nil {
+			return total, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return total, err
+		}
+		total += n
+		if n < int64(batchSize) {
+			break
+		}
+	}
+	return total, nil
 }
 
 func (s *Store) BuildDashboard(ctx context.Context) (models.Dashboard, error) {

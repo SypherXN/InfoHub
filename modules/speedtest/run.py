@@ -170,14 +170,18 @@ def run_cli(timeout: float) -> dict[str, Any] | None:
         ["--accept-license", "--accept-gdpr", "--progress=no", "--format=json"],
         ["--accept-license", "--accept-gdpr", "--format=json"],
     )
+    deadline = time.monotonic() + timeout
     for path in cli_paths():
         for args in arg_sets:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
             try:
                 proc = subprocess.run(
                     [path, *args],
                     capture_output=True,
                     text=True,
-                    timeout=timeout,
+                    timeout=min(timeout, remaining),
                     check=False,
                     cwd=os.path.dirname(path) or None,
                     env=child_env(),
@@ -335,8 +339,8 @@ def run_https_sample(cfg: dict[str, Any]) -> dict[str, Any]:
     if upload_bytes > 0 and (override or "cloudflare.com" in url):
         try:
             result.update(run_upload(_upload_url(url, override), upload_bytes, timeout))
-        except (OSError, TimeoutError):
-            pass
+        except (OSError, TimeoutError) as e:
+            result["upload_error"] = f"upload failed: {e}".strip()
     return result
 
 
@@ -367,6 +371,9 @@ def main() -> int:
     data["result"] = result
     if result and result.get("download_mbps") is not None:
         quality = "ok"
+        if result.get("upload_error"):
+            quality = "degraded"
+            err = str(result["upload_error"])
         if result["download_mbps"] < 5:
             quality = "degraded"
             err = "slow download"

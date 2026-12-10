@@ -65,7 +65,11 @@ def merge_settings(stdin_obj: dict[str, Any]) -> dict[str, Any]:
     return cfg
 
 
-def run_cmd(args: list[str]) -> str:
+def run_cmd(args: list[str]) -> str | None:
+    """Stdout of the command, or None when it could not run or failed without output.
+
+    A non-zero exit with output (for example `sc query` on a missing service) still returns the text.
+    """
     kwargs: dict[str, Any] = {
         "args": args,
         "capture_output": True,
@@ -78,8 +82,11 @@ def run_cmd(args: list[str]) -> str:
     try:
         proc = subprocess.run(**kwargs)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return proc.stdout or ""
+        return None
+    out = proc.stdout or ""
+    if proc.returncode != 0 and not out.strip():
+        return None
+    return out
 
 
 def http_json(url: str, timeout: float = HTTP_TIMEOUT) -> Any | None:
@@ -191,9 +198,16 @@ def discover_db(cfg: dict[str, Any], pids: set[int], chamber_payload: Any) -> st
 
 
 def collect(cfg: dict[str, Any]) -> dict[str, Any]:
-    listeners = parse_listeners(run_cmd(["netstat", "-ano"]))
-    processes = parse_tasklist(run_cmd(["tasklist", "/fo", "csv", "/nh"]))
+    probe_errors: list[str] = []
+    netstat_text = run_cmd(["netstat", "-ano"])
+    tasklist_text = run_cmd(["tasklist", "/fo", "csv", "/nh"])
     service_text = run_cmd(["sc", "query", str(cfg.get("service_name") or "chromoting")])
+    for label, text in (("netstat", netstat_text), ("tasklist", tasklist_text), ("sc query", service_text)):
+        if text is None:
+            probe_errors.append(f"{label} probe failed")
+    listeners = parse_listeners(netstat_text)
+    processes = parse_tasklist(tasklist_text)
+    service_text = service_text or ""
     oc_pids = {int(pid) for pid in processes.get("opencode.exe", [])}
     chamber_pids = {int(pid) for pid in processes.get("openchamber.exe", [])}
     ch_endpoints = [(host, port) for host, port, pid in listeners if pid in chamber_pids]
@@ -219,6 +233,7 @@ def collect(cfg: dict[str, Any]) -> dict[str, Any]:
         "chamber_payload": chamber_payload,
         "sessions": sessions,
         "sessions_error": sessions_error,
+        "probe_errors": probe_errors,
     }
     return build_snapshot(cfg, facts)
 

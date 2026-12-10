@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import App from './App'
 
@@ -105,5 +105,69 @@ describe('touchscreen shell', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }))
     expect(await screen.findByRole('heading', { name: 'Overview' })).toBeInTheDocument()
     expect(dashboardCalls()).toBe(before)
+  })
+
+  it('keeps the last dashboard visible when the stream drops and clears the notice on new data', async () => {
+    const normalFetch = vi.mocked(fetch).getMockImplementation()!
+    const snapshot = await (await normalFetch('/api/v1/dashboard')).json()
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/v1/dashboard') return Response.json(snapshot)
+      if (!String(input).includes('/dashboard/stream')) return normalFetch(input)
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) { stream = controller },
+      }))
+    })
+
+    vi.useFakeTimers()
+    try {
+      await act(async () => { render(<App />) })
+      const host = screen.getByRole('button', { name: 'Open demo-host' })
+      const status = screen.getByRole('status')
+      expect(status).toBeEmptyDOMElement()
+
+      await act(async () => { stream.close() })
+      expect(status).toHaveTextContent('Offline — showing last data')
+      expect(status.querySelector('time')).toHaveAttribute('datetime', snapshot.generated_at)
+      expect(host).toBeVisible()
+      expect(screen.queryByText('Connect the tablet')).not.toBeInTheDocument()
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000) })
+      expect(status).toHaveTextContent('Offline')
+      await act(async () => {
+        stream.enqueue(new TextEncoder().encode(`event: dashboard\ndata: ${JSON.stringify(snapshot)}\n\n`))
+      })
+      expect(status).toBeEmptyDOMElement()
+      expect(host).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the notice on a failed dashboard poll and clears it on a successful poll', async () => {
+    const normalFetch = vi.mocked(fetch).getMockImplementation()!
+    let pollFails = false
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      if (String(input) === '/api/v1/dashboard' && pollFails) return new Response(null, { status: 503 })
+      return normalFetch(input)
+    })
+
+    vi.useFakeTimers()
+    try {
+      await act(async () => { render(<App />) })
+      const status = screen.getByRole('status')
+      expect(status).toBeEmptyDOMElement()
+
+      pollFails = true
+      await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+      expect(status).toHaveTextContent('Offline — showing last data')
+      expect(screen.getByRole('button', { name: 'Open demo-host' })).toBeVisible()
+
+      pollFails = false
+      await act(async () => { await vi.advanceTimersByTimeAsync(30000) })
+      expect(status).toBeEmptyDOMElement()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

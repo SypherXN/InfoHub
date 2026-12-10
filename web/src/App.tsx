@@ -6,6 +6,7 @@ import { lockSwipeAxis, pageSwipeDirection, touchById } from './swipe'
 import { resolvePage } from './module-pages/registry'
 import HostPage from './module-pages/HostPage'
 import PageFallback from './module-pages/PageFallback'
+import ErrorBoundary from './ErrorBoundary'
 import TapWakeOverlay from './TapWakeOverlay'
 import { KioskPairingCard } from './KioskPairing'
 import './App.css'
@@ -22,6 +23,7 @@ function applyDashboard(
 export default function App() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [streamOffline, setStreamOffline] = useState(false)
   const [pageId, setPageId] = useState('overview')
   const [selectedHostId, setSelectedHostId] = useState<string | null>(null)
   const gesture = useRef<{
@@ -34,19 +36,23 @@ export default function App() {
 
   const token = getToken()
 
+  const receiveDashboard = useCallback((dash: Dashboard) => {
+    applyDashboard(dash, setDashboard, setSelectedHostId)
+    setError(null)
+    setStreamOffline(false)
+  }, [])
+
   const refresh = useCallback(async () => {
     if (!token) {
       setError('This tablet is not enrolled yet.')
       return
     }
     try {
-      const dash = await client.dashboard()
-      applyDashboard(dash, setDashboard, setSelectedHostId)
-      setError(null)
+      receiveDashboard(await client.dashboard())
     } catch (e) {
       setError(String(e))
     }
-  }, [token])
+  }, [token, receiveDashboard])
 
   useEffect(() => {
     void refresh()
@@ -68,6 +74,7 @@ export default function App() {
     }
     const startPoll = () => {
       if (stopped || pollId != null) return
+      setStreamOffline(true)
       pollId = setInterval(() => void refresh(), 30000)
     }
 
@@ -78,9 +85,7 @@ export default function App() {
           headers: { Authorization: `Bearer ${token}` },
           signal: controller.signal,
         })
-        if (!res.ok || !res.body) {
-          startPoll()
-        } else {
+        if (res.ok && res.body) {
           stopPoll()
           const reader = res.body.getReader()
           const decoder = new TextDecoder()
@@ -101,21 +106,19 @@ export default function App() {
               }
               if (event === 'dashboard' && data) {
                 try {
-                  const dash = JSON.parse(data) as Dashboard
-                  applyDashboard(dash, setDashboard, setSelectedHostId)
-                  setError(null)
+                  receiveDashboard(JSON.parse(data) as Dashboard)
                 } catch {
                   /* ignore */
                 }
               }
             }
           }
-          if (!stopped) startPoll()
         }
       } catch {
-        if (!controller.signal.aborted) startPoll()
+        // Fall back to polling and reconnect below.
       }
       if (!stopped && !controller.signal.aborted) {
+        startPoll()
         if (reconnectId != null) clearTimeout(reconnectId)
         reconnectId = setTimeout(() => {
           void connect()
@@ -130,7 +133,7 @@ export default function App() {
       stopPoll()
       if (reconnectId != null) clearTimeout(reconnectId)
     }
-  }, [token, refresh])
+  }, [token, refresh, receiveDashboard])
 
   const pages = useMemo(() => buildNavPages(dashboard?.hosts || []), [dashboard])
   const pagesRef = useRef(pages)
@@ -236,6 +239,21 @@ export default function App() {
         </div>
       </div>
 
+      <div className="dashboard-status" role="status" aria-live="polite">
+        {dashboard && (error || streamOffline) && (
+          <span className="badge warn">
+            Offline — showing last data
+            {dashboard.generated_at && (
+              <> · Last updated: <time dateTime={dashboard.generated_at}>
+                {new Date(dashboard.generated_at).toLocaleString(undefined, {
+                  month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+                })}
+              </time></>
+            )}
+          </span>
+        )}
+      </div>
+
       {error && !dashboard && (
         <div className="page">
           <KioskPairingCard />
@@ -250,16 +268,18 @@ export default function App() {
         </div>
       )}
 
-      <Suspense fallback={<PageFallback />}>
-        <Page
-          dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages: [] }}
-          hosts={dashboard?.hosts || []}
-          selectedHostId={current?.host_id || selectedHostId}
-          onSelectHost={setSelectedHostId}
-          onOpenHost={openHost}
-          adminMode={isAdmin}
-        />
-      </Suspense>
+      <ErrorBoundary pageId={current?.id || pageId}>
+        <Suspense fallback={<PageFallback />}>
+          <Page
+            dashboard={dashboard || { generated_at: new Date().toISOString(), hosts: [], pages: [] }}
+            hosts={dashboard?.hosts || []}
+            selectedHostId={current?.host_id || selectedHostId}
+            onSelectHost={setSelectedHostId}
+            onOpenHost={openHost}
+            adminMode={isAdmin}
+          />
+        </Suspense>
+      </ErrorBoundary>
 
       <div className="page-label">{current?.title || reg?.title}</div>
       <TapWakeOverlay />

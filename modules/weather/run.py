@@ -500,8 +500,9 @@ def main() -> int:
             issues.append(f"nws: {e}")
         try:
             airnow = an_fut.result()
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             airnow = None
+            issues.append(f"airnow: {e}")
 
     if isinstance(forecast, dict):
         cur = forecast.get("current")

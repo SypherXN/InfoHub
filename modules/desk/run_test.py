@@ -233,5 +233,36 @@ class ReadSessionsTests(unittest.TestCase):
         self.assertEqual(rows[0]["directory"], r"C:\work\InfoHub")
 
 
+class ProbeFailureTests(unittest.TestCase):
+    def test_run_cmd_none_on_failure(self):
+        import subprocess
+        import run
+
+        with patch.object(run.subprocess, "run", side_effect=OSError("missing")):
+            self.assertIsNone(run.run_cmd(["netstat"]))
+        with patch.object(run.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 1)):
+            self.assertIsNone(run.run_cmd(["netstat"]))
+        bad = subprocess.CompletedProcess(["x"], 1, stdout="", stderr="")
+        with patch.object(run.subprocess, "run", return_value=bad):
+            self.assertIsNone(run.run_cmd(["netstat"]))
+        missing_service = subprocess.CompletedProcess(["sc"], 1060, stdout="[SC] 1060 does not exist", stderr="")
+        with patch.object(run.subprocess, "run", return_value=missing_service):
+            self.assertIn("1060", run.run_cmd(["sc", "query", "x"]))
+
+    def test_snapshot_degraded_on_probe_error(self):
+        snap = build_snapshot({}, {"probe_errors": ["netstat probe failed"]})
+        self.assertEqual(snap["quality"], "degraded")
+        self.assertIn("netstat probe failed", snap["problems"])
+
+    def test_collect_reports_probe_failure(self):
+        import run
+
+        cfg = {"models_url": "http://127.0.0.1:1/v1/models", "service_name": "x"}
+        with patch.object(run, "run_cmd", return_value=None), patch.object(run, "http_json", return_value=None):
+            snap = run.collect(cfg)
+        self.assertEqual(snap["quality"], "degraded")
+        self.assertTrue(any("netstat" in p for p in snap["problems"]))
+
+
 if __name__ == "__main__":
     unittest.main()

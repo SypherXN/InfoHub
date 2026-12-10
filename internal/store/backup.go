@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,6 +51,14 @@ func parseBackupDate(name string) (time.Time, bool) {
 }
 
 func (s *Store) BackupNow(now time.Time) error {
+	return s.BackupNowContext(context.Background(), now)
+}
+
+// BackupNowContext snapshots the database. Cancelling ctx interrupts the
+// VACUUM INTO (the temp file is removed and nothing is published). Once the
+// snapshot is complete, publication (rename, site config copy, pruning) is not
+// interrupted so a backup is never left half-published.
+func (s *Store) BackupNowContext(ctx context.Context, now time.Time) error {
 	if s.dataDir == "" {
 		return fmt.Errorf("data dir not set")
 	}
@@ -70,7 +80,10 @@ func (s *Store) BackupNow(now time.Time) error {
 	final := filepath.Join(dir, name)
 	tmp := filepath.Join(dir, ".infohub-"+now.UTC().Format("20060102T150405")+".tmp")
 	_ = os.Remove(tmp)
-	if _, err := s.db.Exec(`VACUUM INTO ` + sqliteLiteral(tmp)); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `VACUUM INTO `+sqliteLiteral(tmp)); err != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("vacuum into backup: %w", err)
 	}
@@ -78,7 +91,9 @@ func (s *Store) BackupNow(now time.Time) error {
 		_ = os.Remove(tmp)
 		return err
 	}
-	_ = s.backupSiteConfig(now)
+	if err := s.backupSiteConfig(now); err != nil {
+		slog.Error("backup site config", "err", err)
+	}
 	return s.pruneBackups(now)
 }
 
@@ -101,7 +116,42 @@ func (s *Store) backupSiteConfig(now time.Time) error {
 		return err
 	}
 	name := "site-" + now.UTC().Format("2006-01-02") + ".json"
-	return os.WriteFile(filepath.Join(dir, name), b, 0o600)
+	return atomicWriteFile(dir, name, b)
+}
+
+// Seams for tests to force a failure partway through an atomic replacement.
+var (
+	atomicSync   = func(f *os.File) error { return f.Sync() }
+	atomicRename = os.Rename
+)
+
+// atomicWriteFile writes data to a temp file in dir (named to match the
+// .infohub-*.tmp sweep in BackupNowContext), fsyncs and closes it, then renames
+// it over dir/name. The existing dir/name is never truncated: on any failure it
+// is left intact and the temp file is removed.
+// os.CreateTemp creates the file with mode 0600, matching the previous WriteFile perm.
+func atomicWriteFile(dir, name string, data []byte) (err error) {
+	f, err := os.CreateTemp(dir, ".infohub-site-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	defer func() {
+		if err != nil {
+			_ = f.Close() // no-op error if already closed
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err = f.Write(data); err != nil {
+		return err
+	}
+	if err = atomicSync(f); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
+		return err
+	}
+	return atomicRename(tmp, filepath.Join(dir, name))
 }
 
 func (s *Store) pruneBackups(now time.Time) error {

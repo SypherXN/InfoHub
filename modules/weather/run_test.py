@@ -229,5 +229,28 @@ class WeatherHelpers(unittest.TestCase):
         self.assertEqual(cfg["label"], "Home")
 
 
+class AirNowFailure(unittest.TestCase):
+    def test_airnow_failure_degrades(self):
+        import io
+        import json
+        from unittest import mock
+
+        import run
+
+        forecast = {"current": {"time": "2026-01-01T00:00", "temperature_2m": 50, "weather_code": 0}}
+        out = io.StringIO()
+        with mock.patch.object(run, "merge_settings", return_value={"latitude": 1, "longitude": 2}), \
+                mock.patch.object(run, "fetch_forecast", return_value=forecast), \
+                mock.patch.object(run, "fetch_air", return_value=None), \
+                mock.patch.object(run, "fetch_nws", return_value=None), \
+                mock.patch.object(run, "fetch_airnow", side_effect=OSError("airnow down")), \
+                mock.patch.object(run.sys, "stdin", io.StringIO("{}")), \
+                mock.patch.object(run.sys, "stdout", out):
+            run.main()
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["quality"], "degraded")
+        self.assertIn("airnow: airnow down", payload["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

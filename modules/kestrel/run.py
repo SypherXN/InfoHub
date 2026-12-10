@@ -139,8 +139,13 @@ def parse_backend(text: str | None) -> str:
     return "unknown"
 
 
-def decide_quality(listen_class: str | None, ninfer_up: bool, shim_up: bool) -> tuple[str, list[str]]:
-    problems: list[str] = []
+def decide_quality(
+    listen_class: str | None,
+    ninfer_up: bool,
+    shim_up: bool,
+    probe_errors: list[str] | None = None,
+) -> tuple[str, list[str]]:
+    problems: list[str] = list(probe_errors or [])
     if listen_class == "leak":
         problems.append("ninfer listening off loopback")
     if ninfer_up and not shim_up:
@@ -166,9 +171,13 @@ def run_hidden(args: list[str], timeout: float = 8.0) -> str | None:
     if platform.system() == "Windows":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     try:
-        return subprocess.run(args, **kwargs).stdout
+        proc = subprocess.run(args, **kwargs)
     except Exception:  # noqa: BLE001
         return None
+    out = proc.stdout or ""
+    if proc.returncode != 0 and not out.strip():
+        return None
+    return out
 
 
 def parse_listening(line: str) -> tuple[str, int] | None:
@@ -188,9 +197,14 @@ def parse_listening(line: str) -> tuple[str, int] | None:
     return host.strip("[]"), port
 
 
-def listeners(ports: set[int]) -> dict[int, list[str]]:
+def listeners(ports: set[int], errors: list[str] | None = None) -> dict[int, list[str]]:
+    """Listening hosts per port. A failed netstat is appended to `errors` instead of reading as no listeners."""
     found = {port: [] for port in ports}
     raw = run_hidden(["netstat", "-ano", "-p", "TCP"])
+    if raw is None:
+        if errors is not None:
+            errors.append("netstat probe failed")
+        return found
     if not raw:
         return found
     for line in raw.splitlines():
@@ -203,12 +217,19 @@ def listeners(ports: set[int]) -> dict[int, list[str]]:
     return found
 
 
-def client_apps() -> dict[str, bool]:
-    """Whether opencode.exe and OpenChamber.exe are running. False off Windows."""
+def client_apps(errors: list[str] | None = None) -> dict[str, bool]:
+    """Whether opencode.exe and OpenChamber.exe are running. False off Windows.
+
+    A failed tasklist is appended to `errors` instead of reading as not running.
+    """
     found = {"opencode": False, "openchamber": False}
     if platform.system() != "Windows":
         return found
     raw = run_hidden(["tasklist", "/FO", "CSV", "/NH"])
+    if raw is None:
+        if errors is not None:
+            errors.append("tasklist probe failed")
+        return found
     if not raw:
         return found
     for line in raw.splitlines():
@@ -411,7 +432,8 @@ def token_snapshot(ninfer_root: str, profile: str | None) -> dict[str, Any]:
 def collect(cfg: dict[str, Any]) -> dict[str, Any]:
     ninfer = probe_models(str(cfg["models_url"]))
     shim = probe_models(str(cfg["shim_url"]))
-    ports = listeners({8080, 18080})
+    probe_errors: list[str] = []
+    ports = listeners({8080, 18080}, probe_errors)
     listen_hosts = ports.get(8080) or []
     listen_addr = listen_hosts[0] if listen_hosts else None
     listen_class = classify_listen(listen_addr) if listen_addr else None
@@ -455,8 +477,8 @@ def collect(cfg: dict[str, Any]) -> dict[str, Any]:
             backend = "unknown"
 
     tokens = token_snapshot(str(cfg["ninfer_root"]), profile if isinstance(profile, str) else None)
-    apps = client_apps()
-    quality, problems = decide_quality(listen_class, ninfer["up"], shim["up"])
+    apps = client_apps(probe_errors)
+    quality, problems = decide_quality(listen_class, ninfer["up"], shim["up"], probe_errors)
     data: dict[str, Any] = {
         "source": "kestrel",
         "fetched_at": utc_now(),

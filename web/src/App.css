@@ -71,6 +71,12 @@ button, input, select { font: inherit; }
 }
 .nav-btns { display: flex; gap: 8px; }
 
+.dashboard-status:not(:empty) {
+  padding: 8px calc(16px + env(safe-area-inset-right, 0px)) 0 calc(16px + env(safe-area-inset-left, 0px));
+  text-align: center;
+}
+.dashboard-status .badge { display: inline-block; }
+
 .host-shell {
   flex: 1;
   min-height: 0;

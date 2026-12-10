@@ -1,4 +1,4 @@
-﻿import { render, screen } from '@testing-library/react'
+﻿import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { HostSummary } from '../api'
 import KestrelPage from './KestrelPage'
@@ -82,5 +82,24 @@ describe('KestrelPage', () => {
     expect(screen.getByText(/RTX/)).toBeInTheDocument()
     expect(screen.getByText(/Session 120 tokens/)).toBeInTheDocument()
     expect(screen.getByText(/All-time 1,040 tokens/)).toBeInTheDocument()
+  })
+
+  it('does not refetch history when observed_at changes', async () => {
+    const { client } = await import('../api')
+    const history = vi.mocked(client.history)
+    history.mockClear()
+    const mk = (observed_at: string) =>
+      pageProps([
+        host({
+          id: 'desk2',
+          hostname: 'MT-Desktop',
+          module_data: { kestrel: { schema_version: 1, quality: 'ok', observed_at, stale: false, data: {} } },
+        }),
+      ])
+    const { rerender } = render(<KestrelPage {...mk(new Date(1000).toISOString())} />)
+    await waitFor(() => expect(history).toHaveBeenCalledTimes(5))
+    rerender(<KestrelPage {...mk(new Date(6000).toISOString())} />)
+    await Promise.resolve()
+    expect(history).toHaveBeenCalledTimes(5)
   })
 })

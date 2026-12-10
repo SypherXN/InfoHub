@@ -443,8 +443,9 @@ def decide_quality(
     sessions_error: bool,
     expected_model: str,
     allow_openchamber_network_access: bool = False,
+    probe_errors: list[str] | None = None,
 ) -> tuple[str, list[str]]:
-    problems: list[str] = []
+    problems: list[str] = list(probe_errors or [])
     if opencode_listen == "leak":
         problems.append("opencode listening off loopback")
     if chamber_listen == "leak" and not allow_openchamber_network_access:
@@ -518,6 +519,7 @@ def build_snapshot(cfg: dict[str, Any], facts: dict[str, Any]) -> dict[str, Any]
         sessions_error,
         expected,
         chamber_network_allowed,
+        [str(item) for item in facts.get("probe_errors") or []],
     )
     data = {
         "source": "desk",

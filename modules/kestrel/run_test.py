@@ -174,6 +174,58 @@ class DecideQuality(unittest.TestCase):
         self.assertEqual(quality, "degraded")
         self.assertEqual(len(problems), 2)
 
+    def test_probe_errors_degrade(self):
+        quality, problems = decide_quality(None, False, False, ["netstat probe failed"])
+        self.assertEqual(quality, "degraded")
+        self.assertEqual(problems, ["netstat probe failed"])
+
+
+class ProbeFailures(unittest.TestCase):
+    def test_listeners_reports_netstat_failure(self):
+        import run
+        from unittest import mock
+
+        errors = []
+        with mock.patch.object(run, "run_hidden", return_value=None):
+            found = run.listeners({8080}, errors)
+        self.assertEqual(found, {8080: []})
+        self.assertEqual(errors, ["netstat probe failed"])
+
+    def test_listeners_empty_output_is_not_error(self):
+        import run
+        from unittest import mock
+
+        errors = []
+        with mock.patch.object(run, "run_hidden", return_value=""):
+            run.listeners({8080}, errors)
+        self.assertEqual(errors, [])
+
+    def test_client_apps_reports_tasklist_failure(self):
+        import run
+        from unittest import mock
+
+        errors = []
+        with mock.patch.object(run.platform, "system", return_value="Windows"), \
+                mock.patch.object(run, "run_hidden", return_value=None):
+            apps = run.client_apps(errors)
+        self.assertEqual(apps, {"opencode": False, "openchamber": False})
+        self.assertEqual(errors, ["tasklist probe failed"])
+
+    def test_collect_degraded_when_probes_fail(self):
+        import run
+        from unittest import mock
+
+        cfg = {"models_url": "u", "shim_url": "s", "ninfer_root": "/nonexistent"}
+        down = {"up": False}
+        with mock.patch.object(run, "probe_models", return_value=down), \
+                mock.patch.object(run, "run_hidden", return_value=None), \
+                mock.patch.object(run.platform, "system", return_value="Windows"), \
+                mock.patch.object(run, "gpu_status", return_value=None):
+            result = run.collect(cfg)
+        self.assertEqual(result["quality"], "degraded")
+        self.assertIn("netstat probe failed", result["problems"])
+        self.assertIn("tasklist probe failed", result["problems"])
+
 
 if __name__ == "__main__":
     unittest.main()

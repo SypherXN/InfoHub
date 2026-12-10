@@ -80,13 +80,14 @@ const CHARTS: Array<{
   { metric: 'kestrel.decode_tps', title: 'Local decode throughput', color: '#54d69a', unit: 'tok/s', domain: (max) => [0, Math.max(200, max * 1.12)] },
 ]
 
-async function loadMetric(hostId: string, metric: string): Promise<HistorySample[]> {
+// Returns null on failure so callers can keep the previous samples.
+async function loadMetric(hostId: string, metric: string): Promise<HistorySample[] | null> {
   try {
     const res = await client.history(hostId, metric, 1, 400)
     const cutoff = Date.now() - WINDOW_MS
     return (res.samples || []).filter((s) => new Date(s.observed_at).getTime() >= cutoff)
   } catch {
-    return []
+    return null
   }
 }
 
@@ -148,21 +149,33 @@ function KestrelCard({ host, view }: { host: HostSummary; view: ModuleDataView }
   useEffect(() => {
     let cancelled = false
     const load = async () => {
-      const rows = await Promise.all(CHARTS.map((c) => loadMetric(host.id, c.metric)))
-      if (cancelled) return
-      const next: Record<string, HistorySample[]> = {}
-      CHARTS.forEach((c, i) => {
-        next[c.metric] = rows[i]
-      })
-      setHistory(next)
+      if (document.hidden) return
+      try {
+        const rows = await Promise.all(CHARTS.map((c) => loadMetric(host.id, c.metric)))
+        if (cancelled) return
+        setHistory((prev) => {
+          const next: Record<string, HistorySample[]> = {}
+          CHARTS.forEach((c, i) => {
+            next[c.metric] = rows[i] ?? prev[c.metric] ?? []
+          })
+          return next
+        })
+      } catch {
+        // keep prior data
+      }
     }
-    load()
+    const onVisibility = () => {
+      if (!document.hidden) void load()
+    }
+    void load()
     const timer = window.setInterval(load, 15000)
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       cancelled = true
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [host.id, view.observed_at])
+  }, [host.id])
 
   const charts = useMemo(
     () =>

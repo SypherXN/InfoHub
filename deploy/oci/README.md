@@ -55,3 +55,5 @@ sqlite3 /var/lib/infohub/infohub.db ".backup '/var/lib/infohub/backups/infohub-$
 ```
 
 Never copy the live DB file while the service is writing without using `.backup` or `VACUUM INTO`.
+
+For restore steps, see [Restore from backup](../../docs/OPERATIONS.md#restore-from-backup).
